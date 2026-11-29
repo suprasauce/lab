@@ -46,15 +46,41 @@ func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price model
 		}
 	}
 	if position != nil && position.Quantity != 0 {
+		previousQuantity := position.Quantity
+		previousSize, tradeSize := previousQuantity, quantity
+		if previousSize < 0 {
+			previousSize = -previousSize
+		}
+		if tradeSize < 0 {
+			tradeSize = -tradeSize
+		}
 		closing := position.Quantity < 0 && quantity > 0 || position.Quantity > 0 && quantity < 0
 		if !closing {
-			return "", fmt.Errorf("increasing an existing position is not supported")
+			// Round the weighted average to the nearest paise. Added exposure is
+			// not marked using the unfinished candle's Close.
+			totalSize := previousSize + tradeSize
+			position.AveragePrice = (position.AveragePrice*models.Price(previousSize) + price*models.Price(tradeSize) + models.Price(totalSize/2)) / models.Price(totalSize)
+			position.Quantity += quantity
+		} else {
+			closedQuantity := previousQuantity
+			if tradeSize < previousSize {
+				closedQuantity = -quantity
+			}
+			position.RealizedPnL += (price - position.AveragePrice) * models.Price(closedQuantity) * instrument.multiplier()
+			position.Quantity += quantity
+			if tradeSize < previousSize {
+				// Retain only the completed-candle mark of the remaining exposure.
+				position.UnrealizedPnL = position.UnrealizedPnL * models.Price(position.Quantity) / models.Price(previousQuantity)
+			} else {
+				position.UnrealizedPnL = 0
+				if position.Quantity == 0 {
+					position.Candle = nil
+				} else {
+					// The same position holds the excess in the opposite direction.
+					position.AveragePrice = price
+				}
+			}
 		}
-		if position.Quantity != -quantity {
-			return "", fmt.Errorf("only full exits are supported: quantity must be %d", -position.Quantity)
-		}
-		position.RealizedPnL += (price - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
-		position.Quantity, position.UnrealizedPnL, position.Candle = 0, 0, nil
 	} else {
 		candle, err := e.currentCandle(instrument)
 		if err != nil {

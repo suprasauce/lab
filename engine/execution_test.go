@@ -161,7 +161,7 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	}
 }
 
-func TestImmediateOrderRejectsInvalidChangesWithoutRecording(t *testing.T) {
+func TestImmediateTradeRejectsInvalidInputsWithoutRecording(t *testing.T) {
 	e := executionFixture(t, nil)
 	e.Time = marketTime(9, 15)
 	for _, tt := range []struct {
@@ -178,17 +178,7 @@ func TestImmediateOrderRejectsInvalidChangesWithoutRecording(t *testing.T) {
 	if len(e.Positions) != 0 {
 		t.Fatal("failed order modified execution")
 	}
-	if _, err := e.PlaceTrade("NIFTY", 2, 100); err != nil {
-		t.Fatal(err)
-	}
-	for _, quantity := range []int64{1, -1, -3} {
-		if _, err := e.PlaceTrade("NIFTY", quantity, 100); err == nil {
-			t.Fatal("unsupported position change accepted")
-		}
-	}
-	if len(e.Positions[0].Trades) != 1 || e.Positions[0].Quantity != 2 {
-		t.Fatal("rejected changes modified position")
-	}
+
 }
 
 func TestUnrealizedPnLWaitsUntilCandleFinishes(t *testing.T) {
