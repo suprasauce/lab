@@ -1,5 +1,20 @@
 # Options Backtesting
 
+## Strategy generation agent
+
+Go owns in-memory user conversations and messages. A separate Python agent server
+accepts conversation history as a job, asks clarifying questions or generates a
+Starlark script, and returns content blocks. Frontend polling of a pending message
+triggers Go to retrieve and store the Python result; Go does not poll in the
+background. Generated messages include the script and a Run Backtest button.
+The frontend still needs reconnecting to these new conversation APIs.
+
+See [agent/README.md](agent/README.md) for setup. Set `OPENAI_API_KEY` in the Python
+process and `AGENT_BASE_URL` in the Go process. Agent conversations and jobs are
+in memory and disappear on restart. The existing backtest worker still starts
+inside the Go HTTP process; extracting it into an independent engine server is
+separate from this agent integration.
+
 An options backtesting service built with Go, Starlark, and PostgreSQL. Starlark scripts define trading rules; Go retrieves market data, simulates orders and positions, and stores the results as JSON.
 
 ## Architecture

@@ -563,6 +563,306 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Failed to retrieve templates.
+  /api/conversations:
+    parameters:
+    - name: X-User-ID
+      in: header
+      required: true
+      description: Positive user ID used to scope in-memory conversations. Follows the
+        existing user identification convention; not an authentication credential.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 2
+    post:
+      operationId: createConversation
+      summary: Create an empty conversation
+      description: Creates a conversation in Go memory without contacting the agent.
+        No request body is required. Conversations disappear on Go server restart.
+      responses:
+        '201':
+          description: Conversation created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationReference'
+              example:
+                id: 9a541c3a1f5c4edb8bce861a78a76d02
+        '401':
+          description: Missing or invalid X-User-ID header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: A valid X-User-ID header is required.
+        '502':
+          description: Unexpected failure creating the conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      operationId: listConversations
+      summary: List the user's conversations
+      description: Returns only the requesting user's conversation IDs, without message
+        history. No ordering is guaranteed; an empty list is returned when none exist.
+      responses:
+        '200':
+          description: Conversation IDs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationListResponse'
+              example:
+                conversations: []
+        '401':
+          description: Missing or invalid X-User-ID header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: A valid X-User-ID header is required.
+  /api/conversations/{cid}:
+    parameters:
+    - name: X-User-ID
+      in: header
+      required: true
+      description: Positive user ID used to scope in-memory conversations. Follows the
+        existing user identification convention; not an authentication credential.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 2
+    - name: cid
+      in: path
+      required: true
+      description: Conversation ID returned by POST /api/conversations.
+      schema:
+        type: string
+      example: 9a541c3a1f5c4edb8bce861a78a76d02
+    get:
+      operationId: getConversation
+      summary: Retrieve conversation history
+      description: Returns stored messages in order. Reading history does not poll the
+        agent, modify messages, or delete them. Poll the message endpoint to refresh
+        a pending response.
+      responses:
+        '200':
+          description: Stored conversation history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetailResponse'
+              example:
+                id: 9a541c3a1f5c4edb8bce861a78a76d02
+                messages:
+                - id: 1
+                  role: user
+                  content:
+                  - type: text
+                    data:
+                      text: Create a short straddle.
+                - id: 2
+                  role: assistant
+                  status: PENDING
+                  content: []
+        '401':
+          description: Missing or invalid X-User-ID header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: A valid X-User-ID header is required.
+        '404':
+          description: Conversation does not exist or belongs to another user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conversation not found.
+  /api/conversations/{cid}/messages:
+    parameters:
+    - name: X-User-ID
+      in: header
+      required: true
+      description: Positive user ID used to scope in-memory conversations. Follows the
+        existing user identification convention; not an authentication credential.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 2
+    - name: cid
+      in: path
+      required: true
+      description: Conversation ID returned by POST /api/conversations.
+      schema:
+        type: string
+      example: 9a541c3a1f5c4edb8bce861a78a76d02
+    post:
+      operationId: createConversationMessage
+      summary: Submit a prompt asynchronously
+      description: Appends the user message and a pending assistant message, submits
+        conversation history to the agent, and returns after job acceptance. The conversation
+        must already exist. Job IDs stay internal. A failed submission remains in history
+        as a FAILED assistant message. No background polling occurs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationMessageRequest'
+            example:
+              content: Create an intraday short straddle.
+      responses:
+        '202':
+          description: Agent job accepted; poll the returned assistant message ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessage'
+              example:
+                id: 2
+                role: assistant
+                status: PENDING
+                content: []
+        '400':
+          description: Invalid JSON or empty/blank content, content longer than 20,000
+            characters, or request body exceeding 256 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid X-User-ID header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: A valid X-User-ID header is required.
+        '404':
+          description: Conversation does not exist or belongs to another user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conversation not found.
+        '409':
+          description: An assistant response is already pending in this conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: This conversation already has a pending message.
+        '502':
+          description: Agent communication or unexpected request failure. Pending messages
+            remain pending if a job check fails.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Unable to contact the agent service.
+        '503':
+          description: Agent service base URL is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Agent service is not configured.
+  /api/conversations/{cid}/messages/{mid}:
+    parameters:
+    - name: X-User-ID
+      in: header
+      required: true
+      description: Positive user ID used to scope in-memory conversations. Follows the
+        existing user identification convention; not an authentication credential.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 2
+    - name: cid
+      in: path
+      required: true
+      description: Conversation ID returned by POST /api/conversations.
+      schema:
+        type: string
+      example: 9a541c3a1f5c4edb8bce861a78a76d02
+    - name: mid
+      in: path
+      required: true
+      description: Conversation-local message ID.
+      schema:
+        type: integer
+      example: 2
+    get:
+      operationId: getConversationMessage
+      summary: Retrieve a message or poll an assistant response
+      description: Returns the message directly. A pending assistant message triggers
+        one agent job check. Terminal results are stored in Go and their job association
+        cleared; later reads return the stored result without contacting the agent.
+        User messages omit status. Reads never delete conversation messages.
+      responses:
+        '200':
+          description: Message in its current state; inspect status to determine completion.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessage'
+              example:
+                id: 2
+                role: assistant
+                status: PENDING
+                content: []
+        '400':
+          description: Message ID cannot be parsed as an integer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Invalid message ID.
+        '401':
+          description: Missing or invalid X-User-ID header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: A valid X-User-ID header is required.
+        '404':
+          description: Conversation missing or not owned by this user, or message not
+            found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Agent communication or unexpected request failure. Pending messages
+            remain pending if a job check fails.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Unable to contact the agent service.
+        '503':
+          description: Agent service base URL is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   schemas:
     TemplatesListResponse:
@@ -886,3 +1186,117 @@ components:
         error:
           type: string
           description: Error message describing why the request failed.
+    ConversationReference:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+          description: Unique conversation identifier.
+    ConversationListResponse:
+      type: object
+      required:
+      - conversations
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationReference'
+    ConversationDetailResponse:
+      allOf:
+      - $ref: '#/components/schemas/ConversationReference'
+      - type: object
+        required:
+        - messages
+        properties:
+          messages:
+            type: array
+            items:
+              $ref: '#/components/schemas/ConversationMessage'
+    CreateConversationMessageRequest:
+      type: object
+      required:
+      - content
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: User prompt. Whitespace-only values are rejected and surrounding
+            whitespace is trimmed.
+    ConversationMessage:
+      type: object
+      required:
+      - id
+      - role
+      - content
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          description: Increasing message ID within the conversation.
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+        status:
+          type: string
+          enum:
+          - PENDING
+          - COMPLETED
+          - FAILED
+          description: Assistant processing status; omitted for user messages.
+        content:
+          type: array
+          description: Ordered content blocks; empty while the assistant response is pending.
+            Clarifications use text; generated strategies include text and HTML blocks.
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/TextContent'
+            - $ref: '#/components/schemas/HTMLContent'
+    TextContent:
+      type: object
+      required:
+      - type
+      - data
+      properties:
+        type:
+          type: string
+          enum:
+          - text
+        data:
+          type: object
+          required:
+          - text
+          properties:
+            text:
+              type: string
+    HTMLContent:
+      type: object
+      required:
+      - type
+      - data
+      description: Server-built escaped script display and Run Backtest button. The consuming
+        frontend must sanitize HTML and handle data-action="run-backtest" itself, submitting
+        data.script to the backtest API. No executable JavaScript is included.
+      properties:
+        type:
+          type: string
+          enum:
+          - html
+        data:
+          type: object
+          required:
+          - html
+          - script
+          properties:
+            html:
+              type: string
+              description: HTML wrapper containing escaped script text and the action
+                button.
+            script:
+              type: string
+              description: Exact unescaped generated script to submit on explicit user
+                action.

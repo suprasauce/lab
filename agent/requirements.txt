@@ -1,0 +1,5 @@
+fastapi==0.165.0
+uvicorn==0.55.0
+openai==2.54.0
+langgraph==1.2.24
+httpx==0.29.0

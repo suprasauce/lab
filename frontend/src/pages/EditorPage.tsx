@@ -1,198 +1,127 @@
-import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import Editor, { type OnMount } from '@monaco-editor/react'
-import { configureTheme } from '../editor'
-import { FileCode2, LoaderCircle, Play } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { LoaderCircle, MessageSquare, Send } from 'lucide-react'
+import { createConversation, getConversation, getMessage, submitMessage, type ConversationMessage } from '../api/agent'
 import { createBacktest } from '../api/backtests'
-import { createStrategy, listStrategies, updateStrategy } from '../api/strategies'
-import type { CreateStrategyRequest } from '../types/strategy'
-
-export const starterStrategy = `def initialize(ctx):
-    ctx.configure()
-
-    expiries = ctx.get_expiries(
-        underlying="NIFTY",
-        start="2026-01-01",
-        end="2026-06-30",
-    )
-
-    for expiry in expiries:
-        ctx.state.clear()
-        ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
-
-
-def on_candle(ctx):
-    expiry = ctx.state["expiry"]
-    dte = expiry.get_dte(ctx.date)
-
-    # Sell an ATM + 2 call between 45 and 22 DTE, after 09:30.
-    if 21 < dte <= 45 and ctx.time > "09:30":
-        if "entry_trade_id" not in ctx.state:
-            symbol = ctx.option_chain(
-                underlying=expiry.underlying,
-                expiry=expiry.date,
-                option_type="CE",
-                filter=filter(type="offset", value=2),
-            )
-
-            candle = ctx.get_candle(symbol) if symbol != None else None
-            if candle != None:
-                ctx.state["symbol"] = symbol
-                ctx.state["entry_trade_id"] = ctx.place_trade(
-                    tradingsymbol=symbol,
-                    quantity=-1,
-                    price=candle.open,
-                )
-
-    # Close at or below 21 DTE, from 15:15 onward.
-    if dte <= 21 and ctx.time >= "15:15":
-        if "entry_trade_id" in ctx.state and "exit_trade_id" not in ctx.state:
-            candle = ctx.get_candle(ctx.state["symbol"])
-            if candle != None:
-                ctx.state["exit_trade_id"] = ctx.place_trade(
-                    tradingsymbol=ctx.state["symbol"],
-                    quantity=1,
-                    price=candle.open,
-                )
-`
+import AgentHTML from '../components/AgentHTML'
 
 export default function EditorPage() {
-  const location = useLocation()
-  return <StrategyEditor key={location.key} />
+  const { cid } = useParams()
+  return <ConversationChat key={cid ?? 'new'} cid={cid} />
 }
 
-function StrategyEditor() {
-  const [params] = useSearchParams()
-  const location = useLocation()
-  const requestedId = params.get('strategyId')
-  const state = location.state as { template?: CreateStrategyRequest; saved?: CreateStrategyRequest } | null
-  const initial = requestedId !== null ? state?.saved : state?.template
-  const [script, onChange] = useState(initial?.script ?? (requestedId !== null ? '' : starterStrategy))
-  const [name, setName] = useState(initial?.name ?? '')
-  const [description, setDescription] = useState(initial?.description ?? '')
-  const [strategyId, setStrategyId] = useState(requestedId)
-  const [loading, setLoading] = useState(requestedId !== null)
+function ConversationChat({ cid }: { cid?: string }) {
+  const navigate = useNavigate()
+  const [messages, setMessages] = useState<ConversationMessage[]>([])
+  const [text, setText] = useState('')
+  const [loading, setLoading] = useState(!!cid)
   const [loadError, setLoadError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const savePending = useRef(false)
-  const active = useRef(true)
-  const [success, setSuccess] = useState(state?.saved ? 'Strategy saved.' : '')
+  const [error, setError] = useState('')
+  const [sending, setSending] = useState(false)
+  const [running, setRunning] = useState<string>()
+  const [submitted, setSubmitted] = useState<Record<string, string>>({})
+  const [pollError, setPollError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [reload, setReload] = useState(0)
+  const action = useRef<AbortController | null>(null)
+  const bottom = useRef<HTMLDivElement>(null)
+  const pending = messages.find((m) => m.status === 'PENDING')?.id
+  const busy = sending || pending !== undefined || loading
 
   useEffect(() => {
-    active.current = true
+    if (!cid) return
     const controller = new AbortController()
-    if (requestedId !== null) {
-      listStrategies(controller.signal).then(({ strategies }) => {
+    setLoading(true); setLoadError('')
+    getConversation(cid, controller.signal).then((result) => { if (!controller.signal.aborted) setMessages(result.messages) })
+      .catch((e: unknown) => { if (!controller.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Unable to load conversation.') })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [cid, reload])
+  useEffect(() => () => action.current?.abort(), [])
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }) }, [messages])
+  useEffect(() => {
+    if (!cid || pending === undefined) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    setPollError('')
+    async function poll() {
+      try {
+        const result = await getMessage(cid!, pending!, controller.signal)
         if (controller.signal.aborted) return
-        const strategy = strategies.find((item) => item.id === requestedId)
-        if (!strategy) throw new Error('Strategy not found for the current user.')
-        setName(strategy.name)
-        setDescription(strategy.description ?? '')
-        onChange(strategy.script)
-      }).catch((error: unknown) => {
-        if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : 'Unable to load strategy.')
-      }).finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
+        setMessages((previous) => previous.map((m) => m.id === result.id ? result : m))
+        if (result.status === 'PENDING') timer = setTimeout(poll, 1500)
+      } catch (e) {
+        if (!controller.signal.aborted) setPollError(e instanceof Error ? e.message : 'Unable to check response.')
+      }
     }
-    return () => { active.current = false; controller.abort() }
-  }, [requestedId])
+    void poll()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [cid, pending, retry])
 
-  async function saveStrategy() {
-    if (savePending.current || loading || loadError) return
-    setSuccess('')
-    if (!name.trim() || !script.trim()) {
-      setError('Strategy name and script are required.')
-      return
-    }
-    savePending.current = true
-    setSaving(true)
-    setError('')
-    const draft = { name: name.trim(), description, script }
+  async function send(event: FormEvent) {
+    event.preventDefault()
+    if (busy || !text.trim() || action.current || loadError) return
+    const controller = new AbortController(); action.current = controller
+    setSending(true); setError('')
     try {
-      const result = strategyId !== null
-        ? await updateStrategy(strategyId, draft)
-        : await createStrategy(draft)
-      if (!active.current) return
-      // Remember the committed ID before navigation so another save cannot create a duplicate.
-      setStrategyId(result.id)
-      setSuccess('Strategy saved.')
-      if (strategyId === null) navigate(`/editor?strategyId=${encodeURIComponent(result.id)}`, { replace: true, state: { saved: draft } })
-    } catch (error) {
-      if (active.current) setError(error instanceof Error ? error.message : 'Unable to save strategy.')
-    } finally {
-      savePending.current = false
-      if (active.current) setSaving(false)
-    }
+      const id = cid ?? (await createConversation(controller.signal)).id
+      await submitMessage(id, text.trim(), controller.signal)
+      if (controller.signal.aborted) return
+      setText('')
+      if (!cid) { navigate(`/conversations/${id}`); return }
+      // Read canonical history; Go assigns both user and assistant message IDs.
+      setReload((n) => n + 1)
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        setError(e instanceof Error ? e.message : 'Unable to submit prompt.')
+        if (cid) setReload((n) => n + 1)
+      }
+    } finally { action.current = null; if (!controller.signal.aborted) setSending(false) }
   }
 
-  const [position, setPosition] = useState({ lineNumber: 1, column: 1 })
-  const [error, setError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const submission = useRef<AbortController | null>(null)
-  const navigate = useNavigate()
-
-  useEffect(() => () => submission.current?.abort(), [])
-  const handleMount: OnMount = (editor) => {
-    editor.onDidChangeCursorPosition((event) => setPosition(event.position))
-  }
-
-  async function runBacktest() {
-    if (submission.current) return
-    const controller = new AbortController()
-    submission.current = controller
-    setSubmitting(true)
-    setError('')
+  async function run(script: string, key: string) {
+    if (action.current || submitted[key]) return
+    const controller = new AbortController(); action.current = controller
+    setRunning(key); setError('')
     try {
       const result = await createBacktest(script, controller.signal)
-      if (!controller.signal.aborted) navigate(`/backtests/${encodeURIComponent(result.id)}`)
-    } catch (error) {
-      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Unable to submit the backtest.')
-    } finally {
-      submission.current = null
-      if (!controller.signal.aborted) setSubmitting(false)
-    }
+      if (!controller.signal.aborted) setSubmitted((previous) => ({ ...previous, [key]: result.id }))
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Unable to submit backtest.')
+    } finally { action.current = null; if (!controller.signal.aborted) setRunning(undefined) }
   }
 
-  return (
-    <>
-      <header className="page-header">
-        <div><h1>Strategy Editor</h1><p className="page-subtitle">Turn your trading ideas into strategies.</p></div>
-        <div className="header-actions">
-          <label className="strategy-name">Strategy name<input value={name} onChange={(event) => { setName(event.target.value); setSuccess('') }} disabled={loading || saving || !!loadError} placeholder="Untitled strategy" /></label>
-          <button type="button" className="secondary-button" onClick={saveStrategy} disabled={saving || loading || !!loadError} aria-busy={saving}>{saving ? 'Saving...' : strategyId !== null ? 'Save Changes' : 'Save Strategy'}</button>
-        <button type="button" className="run-button" onClick={runBacktest} disabled={submitting || loading || !!loadError} aria-busy={submitting}>
-          {submitting ? <LoaderCircle className="loading-icon" size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
-          {submitting ? 'Submitting...' : 'Run Backtest'}
-        </button>
-        </div>
-      </header>
-      {loading && <p className="panel-message" role="status">Loading strategy...</p>}
-      {loadError && <p className="error-message" role="alert">{loadError}</p>}
-      {success && <p className="save-success" role="status">{success}</p>}
-      {error && <p className="error-message" role="alert">{error}</p>}
-      <label className="strategy-description">
-        Description (optional)
-        <textarea
-          value={description}
-          onChange={(event) => { setDescription(event.target.value); setSuccess('') }}
-          disabled={loading || saving || !!loadError}
-          rows={2}
-          placeholder="Briefly describe what this strategy does..."
-        />
-      </label>
-      <section className="editor-panel" aria-label="Strategy script editor">
-        <div className="editor-toolbar"><div className="editor-tab"><FileCode2 size={16} aria-hidden="true" /><span>strategy.star</span><span className="tab-dot" aria-hidden="true" /></div><span className="language-badge">STARLARK</span></div>
-        <div className="editor-surface">
-          <Editor height="100%" language="python" path="strategy.star" theme="lab-dark" value={script}
-            beforeMount={configureTheme} onMount={handleMount} onChange={(value) => { onChange(value ?? ''); setSuccess('') }}
-            loading={<span className="editor-loading">Loading editor…</span>}
-            options={{ readOnly: loading || saving || !!loadError, automaticLayout: true, ariaLabel: 'Strategy code', fontSize: 13, lineHeight: 23, fontFamily: "'Cascadia Code', 'SFMono-Regular', Consolas, monospace", minimap: { enabled: false }, scrollBeyondLastLine: false, padding: { top: 22, bottom: 22 }, lineNumbersMinChars: 3, folding: false, overviewRulerLanes: 0, hideCursorInOverviewRuler: true, renderLineHighlight: 'line', tabSize: 4, wordWrap: 'on', scrollbar: { verticalScrollbarSize: 7, horizontalScrollbarSize: 7 } }}
-          />
-        </div>
-        <footer className="editor-status"><span><span className="status-dot" />Ready to edit</span><div className="flex items-center gap-5"><span>Python / Starlark</span><span>Ln {position.lineNumber}, Col {position.column}</span><span className="encoding-label">UTF-8</span></div></footer>
-      </section>
-    </>
-  )
+  return <>
+    <header className="page-header"><div><h1>{cid ? 'Conversation' : 'Strategy Builder'}</h1><p className="page-subtitle">Describe your idea. Refine the rules. Run your backtest.</p></div></header>
+    {loading && <p className="panel-message" role="status">Loading conversation...</p>}
+    {loadError && <div className="error-message" role="alert">{loadError} <button className="secondary-button" onClick={() => setReload((n) => n + 1)}>Retry</button></div>}
+    <section className="agent-chat" aria-label="Strategy conversation">
+      <div className="agent-messages" role="log" aria-live="polite">
+        {!loading && !loadError && !messages.length && <div className="agent-welcome"><MessageSquare size={28} /><h2>What would you like to backtest?</h2><p>Tell me the instrument, dates, and trading rules. I will ask about anything that needs clarification.</p></div>}
+        {messages.map((message) => <article key={message.id} className={`agent-message agent-message-${message.role}`}>
+          <span>{message.role === 'user' ? 'You' : 'Lab'}</span>
+          {message.content.map((block, index) => {
+            const key = `${message.id}/${index}`
+            if (block.type === 'text') return <p key={key}>{block.data.text}</p>
+            if (block.type === 'html') return <div key={key}>
+              <AgentHTML html={block.data.html} onRun={() => void run(block.data.script, key)} disabled={!!running || sending || !!submitted[key]} />
+              {running === key && <p role="status">Submitting backtest...</p>}
+              {submitted[key] && <p className="save-success" role="status">Backtest submitted. <Link to={`/backtests/${submitted[key]}`}>View backtest</Link> or open <Link to="/backtests">My Backtests</Link>.</p>}
+            </div>
+            return null
+          })}
+          {message.status === 'PENDING' && <p className="agent-working" role="status"><LoaderCircle size={16} className="loading-icon" />Thinking...</p>}
+          {message.status === 'FAILED' && <p className="error-message">Response failed. You can send another message.</p>}
+        </article>)}
+        <div ref={bottom} />
+      </div>
+      <form className="agent-compose" onSubmit={send}>
+        <label htmlFor="strategy-message" className="sr-only">Your strategy or clarification</label>
+        <textarea id="strategy-message" rows={3} value={text} maxLength={20000} onChange={(event) => setText(event.target.value)} disabled={busy || !!running || !!loadError} placeholder="Describe your strategy or answer the questions..." />
+        <button className="run-button" type="submit" disabled={busy || !!running || !!loadError || !text.trim()}><Send size={16} />{sending ? 'Sending...' : 'Send'}</button>
+      </form>
+    </section>
+    {error && <p className="error-message" role="alert">{error}</p>}
+    {pollError && <div className="error-message" role="alert">{pollError} <button className="secondary-button" onClick={() => setRetry((n) => n + 1)}>Check again</button></div>}
+  </>
 }

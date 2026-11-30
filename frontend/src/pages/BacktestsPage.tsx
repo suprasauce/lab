@@ -39,7 +39,7 @@ export default function BacktestsPage() {
       </header>
       {error && <p className="error-message" role="alert">{error}</p>}
       {loading ? <p className="panel-message" role="status">Loading backtests...</p> : !error && (
-        backtests.length === 0 ? <div className="panel-message">No backtests yet. Run a strategy from the <Link to="/editor" className="text-link">Editor</Link> to get started.</div> : (
+        backtests.length === 0 ? <div className="panel-message">No backtests yet. Start a <Link to="/conversations" className="text-link">conversation</Link> to generate and run a strategy.</div> : (
           <div className="table-panel" tabIndex={0} role="region" aria-label="Your backtests">
             <table className="data-table backtests-table">
               <thead><tr><th scope="col">Backtest ID</th><th scope="col">Status</th><th scope="col">Created At</th></tr></thead>

@@ -10,13 +10,15 @@ export default function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/editor" replace />} />
-        <Route path="editor" element={<EditorPage />} />
+        <Route index element={<Navigate to="/conversations" replace />} />
+        <Route path="editor" element={<Navigate to="/conversations" replace />} />
+        <Route path="conversations" element={<EditorPage />} />
+        <Route path="conversations/:cid" element={<EditorPage />} />
         <Route path="backtests" element={<BacktestsPage />} />
         <Route path="backtests/:id" element={<BacktestDetailPage />} />
         <Route path="strategies" element={<StrategiesPage />} />
         <Route path="templates" element={<TemplatesPage />} />
-        <Route path="*" element={<Navigate to="/editor" replace />} />
+        <Route path="*" element={<Navigate to="/conversations" replace />} />
       </Route>
     </Routes>
   )

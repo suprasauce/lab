@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: Lab Agent Jobs API
+  version: 0.2.0
+  description: Internal Python agent API. Go owns user conversations and submits only
+    the relevant history. Jobs are in memory; terminal results are deleted on retrieval.
+    No authentication is implemented; keep this service private.
+paths:
+  /jobs:
+    post:
+      operationId: submitJob
+      summary: Queue agent processing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobRequest'
+      responses:
+        '202':
+          description: Job accepted; returns its ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobAccepted'
+        '422':
+          description: Invalid message history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+        '503':
+          description: Job queue full.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /jobs/{job_id}:
+    parameters:
+    - name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      operationId: getJob
+      summary: Retrieve a job result
+      description: Pending jobs remain stored. COMPLETED or FAILED jobs are removed
+        when fetched; subsequent reads return 404. The caller must persist the result.
+        A lost response after consumption cannot be recovered.
+      responses:
+        '200':
+          description: Current status and generated content blocks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobResponse'
+        '404':
+          description: Job not found or already consumed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+components:
+  schemas:
+    ConversationMessage:
+      type: object
+      required:
+      - id
+      - role
+      - content
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          description: Increasing message ID within the conversation.
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+        status:
+          type: string
+          enum:
+          - PENDING
+          - COMPLETED
+          - FAILED
+          description: Assistant processing status; omitted for user messages. A pending
+            message is updated in place when processing finishes.
+        content:
+          type: array
+          description: Ordered content blocks; empty while the assistant response
+            is pending. Clarifications use text; generated strategies include text
+            and HTML blocks.
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/TextContent'
+            - $ref: '#/components/schemas/HTMLContent'
+    TextContent:
+      type: object
+      required:
+      - type
+      - data
+      properties:
+        type:
+          type: string
+          enum:
+          - text
+        data:
+          type: object
+          required:
+          - text
+          properties:
+            text:
+              type: string
+    HTMLContent:
+      type: object
+      required:
+      - type
+      - data
+      description: Server-built escaped script display and Run Backtest button. The
+        consuming frontend must sanitize HTML and handle data-action="run-backtest"
+        itself, submitting data.script to the backtest API. No executable JavaScript
+        is included.
+      properties:
+        type:
+          type: string
+          enum:
+          - html
+        data:
+          type: object
+          required:
+          - html
+          - script
+          properties:
+            html:
+              type: string
+              description: HTML wrapper containing escaped script text and the action
+                button.
+            script:
+              type: string
+              description: Exact unescaped generated script to submit on explicit
+                user action.
+    ErrorResponse:
+      type: object
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+    ValidationErrorResponse:
+      type: object
+      required:
+      - detail
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required:
+            - loc
+            - msg
+            - type
+            properties:
+              loc:
+                type: array
+                items:
+                  oneOf:
+                  - type: string
+                  - type: integer
+              msg:
+                type: string
+              type:
+                type: string
+    JobRequest:
+      type: object
+      required:
+      - messages
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ConversationMessage'
+    JobAccepted:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+    JobResponse:
+      type: object
+      required:
+      - id
+      - status
+      - content
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum:
+          - PENDING
+          - COMPLETED
+          - FAILED
+        content:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/TextContent'
+            - $ref: '#/components/schemas/HTMLContent'

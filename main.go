@@ -11,6 +11,7 @@ import (
 	"optionsbacktest/database"
 	"optionsbacktest/logging"
 	"optionsbacktest/repository"
+	"optionsbacktest/service"
 	"optionsbacktest/worker"
 )
 
@@ -37,6 +38,12 @@ func main() {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	api := router.Group("/api")
+	conversations := service.NewConversationService(service.NewAgentClient(os.Getenv("AGENT_BASE_URL")))
+	api.POST("/conversations", func(c *gin.Context) { controller.CreateConversation(c, conversations, logger) })
+	api.GET("/conversations", func(c *gin.Context) { controller.ListConversations(c, conversations) })
+	api.GET("/conversations/:cid", func(c *gin.Context) { controller.GetConversation(c, conversations, logger) })
+	api.POST("/conversations/:cid/messages", func(c *gin.Context) { controller.CreateConversationMessage(c, conversations, logger) })
+	api.GET("/conversations/:cid/messages/:mid", func(c *gin.Context) { controller.GetConversationMessage(c, conversations, logger) })
 	api.GET("/backtests", func(ctx *gin.Context) {
 		controller.ListBacktests(ctx, repo, logger)
 	})
