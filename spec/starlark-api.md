@@ -3,6 +3,31 @@
 Reference for generating strategies against the current Go implementation. Starlark
 is Python-like, but it is not Python: do not import Python libraries or invent APIs.
 
+## The script controls the candle
+
+Each `on_candle(ctx)` callback represents one simulation minute. The callback
+receives a context, not a candle argument: use `ctx.get_candle(symbol)` to access
+that instrument's candle, or `position.candle` for an open position.
+
+At `ctx.time == "09:19"`, the full **09:19–09:20** candle is available, including
+Open, High, Low, and Close. The script decides how to use those values:
+
+- Choose prices for signals, entries, exits, stops, and adjustments.
+- Use any OHLC value or a numeric expression as a trade's execution price.
+- Decide whether and in what order to evaluate intrabar prices. There is no
+  engine-defined High/Low path or automatic stop-loss processing.
+- Execute several trades within the same callback; later statements can observe
+  the updated position. Entry and exit can happen within the same candle.
+
+`ctx.place_trade(symbol, quantity, price)` executes immediately at the price the
+script supplies. The script author owns chronological consistency, including
+whether a decision using Close can justify a chosen execution price.
+
+The engine advances the minute clock, retrieves data, resolves instruments,
+applies position accounting, and records results. It does not choose the strategy's
+rules or execution prices. Missing instrument candles return `None`; the clock
+still advances and the script decides what to do.
+
 ## Lifecycle and time
 
 - Define `initialize(ctx)` and `on_candle(ctx)`.
@@ -84,16 +109,12 @@ Position attributes:
 | `candle` | Current minute's full candle; `None` if missing or position closed. |
 
 Values are read-only snapshots. Fetch positions again after a trade to observe
-changes. `unrealized_pnl`, `curr_price`, entry/exit prices, and trade history are
-not position attributes in Starlark. To calculate unrealized P&L at a chosen price:
+changes. To calculate unrealized P&L at a script-selected price:
 
 `(price - position.average_price) * position.quantity * ctx.get_lot_size(symbol)`
 
 ## Execution rules
 
-- At `ctx.time == "09:19"`, scripts can read the full **09:19–09:20** OHLC candle.
-  The script author is responsible for chronological correctness and intrabar
-  assumptions. The engine does not enforce a synthetic High/Low ordering.
 - `place_trade` takes a nonempty trading symbol, nonzero signed integer quantity,
   and finite nonnegative numeric price in rupees. Prices are rounded to integer
   paise internally. Positive quantity buys; negative quantity sells.
@@ -108,18 +129,22 @@ not position attributes in Starlark. To calculate unrealized P&L at a chosen pri
 - Trades use the current minute timestamp. Multiple trades in that minute have
   distinct IDs but the same timestamp. No order queue, order lookup, or fill policy
   exists.
-- Internal unrealized P&L and total-P&L history use candles only after completion.
-  At 09:18 the mark uses the 09:17 Close, while the script sees the 09:18 candle.
-  New exposure starts unmarked; missing completed candles preserve the last mark
-  and skip the periodic history point. These internal values do not select trade prices.
 - Missing data commonly returns `None` or an empty list as documented above;
   malformed arguments, unknown symbols, and repository errors fail the backtest.
 
-Do not generate obsolete APIs: `on_tick`, `ctx.dte`, `ctx.expiry`,
-`ctx.place_order`, `ctx.order`, `ctx.open`, `ctx.close`, `atm_option`, or selectors.
-Stops, scheduled exits, adjustments, and re-entry rules belong in the script.
+### Internal P&L history
 
-## Minimal example: intraday ATM call buying
+Separate from script decisions, the engine marks unrealized P&L when a candle
+finishes. At 09:18 it uses the 09:17 Close while exposing the 09:18 candle to the
+script. New exposure starts unmarked; missing completed candles preserve the last
+mark and skip the periodic history point. Realized P&L changes immediately when
+the script closes exposure. Internal marks do not determine execution prices.
+
+## Minimal example: Open entry and Close exit
+
+This example buys one NIFTY unit at Open and sells it at Close within the first
+available candle from 09:30. Both trades execute during the same callback. The
+script explicitly chooses Open before Close; the engine imposes no price path.
 
 ```python
 def initialize(ctx):
@@ -129,34 +154,17 @@ def initialize(ctx):
 
 
 def on_candle(ctx):
-    if ctx.time >= "15:15":
-        symbol = ctx.state.get("symbol")
-        if symbol != None:
-            for position in ctx.get_positions(symbol):
-                if position.quantity != 0 and position.candle != None:
-                    ctx.place_trade(
-                        tradingsymbol=symbol,
-                        quantity=-position.quantity,
-                        price=position.candle.open,
-                    )
-        return
-
     if ctx.time < "09:30" or "entry_trade_id" in ctx.state:
         return
 
-    expiry = ctx.get_expiry("NIFTY", "WEEKLY", 0)
-    if expiry == None:
+    candle = ctx.get_candle("NIFTY")
+    if candle == None:
         return
-    symbol = ctx.option_chain(
-        underlying="NIFTY", expiry=expiry.date, option_type="CE",
-        filter=filter(type="offset", value=0),
+
+    ctx.state["entry_trade_id"] = ctx.place_trade(
+        tradingsymbol="NIFTY", quantity=1, price=candle.open,
     )
-    if symbol == None:
-        return
-    candle = ctx.get_candle(symbol)
-    if candle != None:
-        ctx.state["entry_trade_id"] = ctx.place_trade(
-            tradingsymbol=symbol, quantity=1, price=candle.open,
-        )
-        ctx.state["symbol"] = symbol
+    ctx.state["exit_trade_id"] = ctx.place_trade(
+        tradingsymbol="NIFTY", quantity=-1, price=candle.close,
+    )
 ```
