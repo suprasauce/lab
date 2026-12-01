@@ -1,3 +1,7 @@
 node_modules/
-dist/
-*.local
+.next/
+.env.local
+.env.*.local
+*.tsbuildinfo
+playwright-report/
+test-results/

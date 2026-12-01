@@ -1,2 +1,2 @@
-// Package engine drives expiry simulations and executes script-requested option orders.
+// Package engine simulates date ranges and executes script-requested trades.
 package engine

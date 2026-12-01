@@ -6,13 +6,6 @@ import (
 	"time"
 )
 
-type PositionSide string
-
-const (
-	Long  PositionSide = "LONG"
-	Short PositionSide = "SHORT"
-)
-
 // PnLPoint records P&L observed at a simulation timestamp.
 // PnL is stored in paise; JSON represents it in rupees.
 type PnLPoint struct {

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Clarification(BaseModel):
@@ -14,40 +14,26 @@ class GeneratedStrategy(BaseModel):
     script: str
 
 
-class TextData(BaseModel):
-    text: str
+class TextPart(BaseModel):
+    type: Literal["text"]
+    text: str = Field(min_length=1, max_length=20000)
 
 
-class TextContent(BaseModel):
-    type: Literal["text"] = "text"
-    data: TextData
+class UserMessage(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    role: Literal["user"]
+    parts: list[TextPart] = Field(min_length=1, max_length=1)
+
+    @field_validator("parts")
+    @classmethod
+    def nonblank(cls, parts):
+        if not parts[0].text.strip():
+            raise ValueError("message must not be blank")
+        return parts
 
 
-class HTMLData(BaseModel):
-    html: str
-    script: str
-
-
-class HTMLContent(BaseModel):
-    type: Literal["html"] = "html"
-    data: HTMLData
-
-
-class ConversationMessage(BaseModel):
-    id: int
-    role: Literal["user", "assistant"]
-    status: Literal["PENDING", "COMPLETED", "FAILED"] | None = None
-    content: list[TextContent | HTMLContent]
-
-
-class JobRequest(BaseModel):
-    messages: list[ConversationMessage] = Field(min_length=1)
-
-
-class JobAccepted(BaseModel):
-    id: str
-
-
-class JobResponse(JobAccepted):
-    status: Literal["PENDING", "COMPLETED", "FAILED"]
-    content: list[TextContent | HTMLContent]
+class ChatRequest(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    message: UserMessage
+    selectedChatModel: str | None = None
+    selectedVisibilityType: Literal["private"] = "private"

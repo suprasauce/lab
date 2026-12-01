@@ -26,8 +26,8 @@ def create_graph():
         messages = [{"role": "developer", "content": prompt}]
         return messages + [
             {"role": message["role"], "content": "\n".join(
-                block["data"]["text"] if block["type"] == "text" else block["data"]["script"]
-                for block in message["content"]
+                part["text"] if part["type"] == "text" else part["data"]["source"]
+                for part in message["parts"] if part["type"] in ("text", "data-script")
             )} for message in state["messages"]
         ]
 

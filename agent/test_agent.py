@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from main import create_app, text_content, script_content
+from main import create_app
+import json
 from schemas import Clarification, GeneratedStrategy
 
 
@@ -31,79 +32,139 @@ class FakeGraph:
         return {"type": "ready", "message": "Sell at 09:15 Open.", "script": "def initialize(ctx):\n    ctx.configure()\ndef on_candle(ctx):\n    pass\n"}
 
 
+def prompt(cid="chat1", mid="user1", text="Short call"):
+    return {"id": cid, "message": {"id": mid, "role": "user", "parts": [{"type": "text", "text": text}]}}
+
+
+def events(response):
+    return [json.loads(line[6:]) for line in response.text.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"]
+
+
 class AgentTests(unittest.TestCase):
-    def request(self, client):
-        return client.post("/jobs", json={"messages": [
-            {"id": 1, "role": "user", "content": text_content("Short call")}
-        ]})
+    headers = {"X-User-ID": "2"}
 
-    def finish(self, client, job_id):
-        for _ in range(200):
-            response = client.get(f"/jobs/{job_id}")
+    def test_sse_clarification_script_history_and_followup(self):
+        graph = FakeGraph()
+        with TestClient(create_app(graph)) as client:
+            response = client.post("/api/chat", headers=self.headers, json=prompt())
             self.assertEqual(response.status_code, 200)
-            if response.json()["status"] != "PENDING":
-                return response.json()
-            time.sleep(0.01)
-        self.fail("Job did not complete")
+            self.assertEqual(response.headers["x-vercel-ai-ui-message-stream"], "v1")
+            self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+            chunks = events(response)
+            self.assertEqual(chunks[0]["type"], "start")
+            self.assertEqual([e["type"] for e in chunks], ["start", "data-waiting-status", "text-start", "text-delta", "text-end", "message-metadata", "finish"])
+            self.assertTrue(response.text.endswith("data: [DONE]\n\n"))
+            self.assertEqual(chunks[3]["delta"], "What entry time?")
+            response = client.post("/api/chat", headers=self.headers, json=prompt(mid="user2", text="09:15"))
+            part = next(e for e in events(response) if e["type"] == "data-script")
+            self.assertIn("def initialize", part["data"]["source"])
+            self.assertNotIn("html", part["data"])
+            history = client.get("/api/messages?chatId=chat1", headers=self.headers).json()
+            self.assertEqual(history["messages"][-1]["parts"][1], part)
+            self.assertEqual(len(history["messages"]), 4)
+            self.assertEqual(len(graph.calls[1]["messages"]), 3)
+            self.assertEqual(client.get("/api/history", headers=self.headers).json()["chats"][0]["title"], "Short call")
+            self.assertEqual(client.post("/api/chat", headers=self.headers, json=prompt(mid="user2")).status_code, 409)
+            self.assertEqual(client.get("/api/chat/chat1/stream", headers=self.headers).status_code, 204)
 
-    def test_async_job_and_consumption(self):
+    def test_ownership_history_and_restart(self):
+        with TestClient(create_app(FakeGraph())) as client:
+            client.post("/api/chat", headers=self.headers, json=prompt())
+            other = {"X-User-ID": "3"}
+            self.assertEqual(client.get("/api/history", headers=other).json(), {"chats": [], "hasMore": False})
+            self.assertEqual(client.get("/api/messages?chatId=chat1", headers=other).status_code, 404)
+            self.assertEqual(client.post("/api/chat", headers=other, json=prompt(mid="x")).status_code, 404)
+            self.assertEqual(client.get("/api/chat/chat1/stream", headers=other).status_code, 404)
+            client.post("/api/chat", headers=self.headers, json=prompt(cid="chat2", mid="x"))
+            page = client.get("/api/history?limit=1", headers=self.headers).json()
+            self.assertTrue(page["hasMore"])
+            self.assertEqual(page["chats"][0]["id"], "chat2")
+            self.assertEqual(client.get("/api/history?starting_after=chat2", headers=self.headers).json()["chats"][0]["id"], "chat1")
+        with TestClient(create_app(FakeGraph())) as client:
+            self.assertEqual(client.get("/api/messages?chatId=chat1", headers=self.headers).status_code, 404)
+
+    def test_inflight_overlap_and_resume(self):
         graph = FakeGraph(hold=True)
         with TestClient(create_app(graph)) as client:
-            response = self.request(client)
-            self.assertEqual(response.status_code, 202)
-            jid = response.json()["id"]
-            pending = client.get(f"/jobs/{jid}").json()
-            self.assertEqual(pending["status"], "PENDING")
-            self.assertNotIn("messages", pending)
-            self.assertEqual(client.get(f"/jobs/{jid}").status_code, 200)
-            graph.gate.set()
-            result = self.finish(client, jid)
-            self.assertEqual(result["content"], text_content("What entry time?"))
-            self.assertEqual(client.get(f"/jobs/{jid}").status_code, 404)
-            self.assertEqual(len(graph.calls), 1)
+            result = {}
+            worker = threading.Thread(target=lambda: result.update(response=client.post("/api/chat", headers=self.headers, json=prompt())))
+            worker.start()
+            try:
+                for _ in range(100):
+                    if graph.calls: break
+                    time.sleep(0.01)
+                self.assertTrue(graph.calls)
+                self.assertEqual(client.post("/api/chat", headers=self.headers, json=prompt(mid="overlap")).status_code, 409)
+                pending = client.get("/api/messages?chatId=chat1", headers=self.headers).json()["messages"][-1]
+                self.assertEqual(pending["metadata"]["status"], "PENDING")
+                graph.gate.set()
+            finally:
+                graph.gate.set(); worker.join(timeout=5)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(result["response"].status_code, 200)
 
-    def test_generated_script_is_returned_with_button(self):
-        with TestClient(create_app(FakeGraph())) as client:
-            messages = [
-                {"id": 1, "role": "user", "content": text_content("Short call")},
-                {"id": 2, "role": "assistant", "status": "COMPLETED", "content": text_content("When?")},
-                {"id": 3, "role": "user", "content": text_content("09:15")},
-            ]
-            jid = client.post("/jobs", json={"messages": messages}).json()["id"]
-            reply = self.finish(client, jid)
-            self.assertEqual([b["type"] for b in reply["content"]], ["text", "html"])
-            self.assertIn('data-action="run-backtest"', reply["content"][1]["data"]["html"])
-            self.assertIn("def initialize", reply["content"][1]["data"]["script"])
-
-    def test_failed_job_is_consumed_and_not_retried(self):
+    def test_failure_stream_is_stored_and_allows_retry(self):
         graph = FakeGraph(fail=True)
         with TestClient(create_app(graph)) as client:
-            jid = self.request(client).json()["id"]
-            result = self.finish(client, jid)
-            self.assertEqual(result["status"], "FAILED")
-            self.assertNotIn("private", str(result))
-            self.assertEqual(client.get(f"/jobs/{jid}").status_code, 404)
+            response = client.post("/api/chat", headers=self.headers, json=prompt())
+            self.assertTrue(any(e["type"] == "error" for e in events(response)))
+            self.assertNotIn("private provider", response.text)
             self.assertEqual(len(graph.calls), 1)
+            graph.fail = False
+            self.assertEqual(client.post("/api/chat", headers=self.headers, json=prompt(mid="next")).status_code, 200)
+            self.assertEqual(len(graph.calls[1]["messages"]), 2)
 
-    def test_validation_removed_routes_and_restart(self):
+    def test_validation_removed_routes_and_auth(self):
         with TestClient(create_app(FakeGraph())) as client:
-            for body in ({}, {"messages": []}, {"messages": "bad"}):
-                self.assertEqual(client.post("/jobs", json=body).status_code, 422)
-            self.assertEqual(client.get("/conversations").status_code, 404)
-            self.assertEqual(client.post("/turns", json={}).status_code, 404)
-            jid = self.request(client).json()["id"]
+            body = prompt(text=" ")
+            self.assertEqual(client.post("/api/chat", headers=self.headers, json=body).status_code, 400)
+            body = prompt(); body["message"]["role"] = "assistant"
+            self.assertEqual(client.post("/api/chat", headers=self.headers, json=body).status_code, 400)
+            self.assertEqual(client.post("/api/chat", json=prompt()).status_code, 401)
+            self.assertEqual(client.get("/api/conversations", headers=self.headers).status_code, 404)
+            self.assertEqual(client.post("/api/jobs", headers=self.headers, json={}).status_code, 404)
+
+    def test_backtest_api_reads_scope_and_errors(self):
         with TestClient(create_app(FakeGraph())) as client:
-            self.assertEqual(client.get(f"/jobs/{jid}").status_code, 404)
+            with patch("database.list_backtests", return_value=[]) as listing:
+                self.assertEqual(client.get("/api/backtests", headers=self.headers).json(), {"backtests": []})
+                listing.assert_called_once_with(2)
+            value = {"id": "7", "status": "COMPLETED", "script": "saved source", "summary": {}, "positions": [], "trades": []}
+            with patch("database.get_backtest", return_value=value) as detail:
+                self.assertEqual(client.get("/api/backtests/7", headers=self.headers).json(), value)
+                detail.assert_called_once_with(7, 2)
+            with patch("database.get_backtest", return_value=None):
+                self.assertEqual(client.get("/api/backtests/7", headers=self.headers).status_code, 404)
+            with patch("database.get_backtest", side_effect=RuntimeError("secret DSN")):
+                response = client.get("/api/backtests/7", headers=self.headers)
+                self.assertEqual(response.status_code, 500)
+                self.assertNotIn("secret", response.text)
 
-    def test_html_escapes_source(self):
-        block = script_content('<script>alert(1)</script>')
-        self.assertNotIn('<script>', block['data']['html'])
-        self.assertEqual(block['data']['script'], '<script>alert(1)</script>')
 
-    def test_service_starts_without_paid_request(self):
-        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-only"}):
-            with TestClient(create_app()) as client:
-                self.assertEqual(set(client.get('/openapi.json').json()['paths']), {'/jobs', '/jobs/{job_id}'})
+class DatabaseTests(unittest.TestCase):
+    def test_read_queries_and_status_mapping(self):
+        import database
+        with patch("database.connect") as connect:
+            connection = connect.return_value.__enter__.return_value
+            connection.execute.return_value.fetchall.return_value = [(9, "PENDING", "2026-01-01T00:00:00Z")]
+            self.assertEqual(database.list_backtests(2)[0]["id"], "9")
+            sql, params = connection.execute.call_args.args
+            self.assertIn("WHERE user_id = %s", sql)
+            self.assertIn("ORDER BY created_at DESC", sql)
+            self.assertEqual(params, (2,))
+            for status, results, extra in (
+                ("PENDING", None, {}),
+                ("COMPLETED", {"summary": {}, "positions": [], "trades": []}, {"summary": {}, "positions": [], "trades": []}),
+                ("FAILED", {"error": "Missing data"}, {"error": "Missing data"}),
+            ):
+                connection.execute.return_value.fetchone.return_value = (7, status, results, "original script")
+                self.assertEqual(database.get_backtest(7, 2), {"id": "7", "status": status, "script": "original script", **extra})
+                sql, params = connection.execute.call_args.args
+                self.assertIn("WHERE id = %s AND user_id = %s", sql)
+                self.assertEqual(params, (7, 2))
+            connection.execute.return_value.fetchone.return_value = None
+            self.assertIsNone(database.get_backtest(7, 3))
 
 
 class GraphTests(unittest.IsolatedAsyncioTestCase):
@@ -116,8 +177,8 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         ])))
         with patch("graph.AsyncOpenAI", return_value=client):
             graph, _ = create_graph()
-        state = {"messages": [{"id": 1, "role": "user", "content": text_content("Short call")} ]}
-        state["messages"].append({"id": 2, "role": "assistant", "content": [script_content("previous source")]})
+        state = {"messages": [{"id": "1", "role": "user", "parts": [{"type": "text", "text": "Short call"}]} ]}
+        state["messages"].append({"id": "2", "role": "assistant", "parts": [{"type": "data-script", "data": {"language": "python", "source": "previous source"}}]})
         result = await graph.ainvoke(state)
         self.assertEqual(result["type"], "clarification")
         self.assertEqual(client.responses.parse.await_count, 1)

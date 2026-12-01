@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -26,12 +24,8 @@ def initialize(ctx):
         ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
 `
 
-func TestLoadStrategyFile(t *testing.T) {
-	filename := filepath.Join(t.TempDir(), "strategy.star")
-	if err := os.WriteFile(filename, []byte(setup+"\ndef on_candle(ctx):\n    pass\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	script, err := Load(filename)
+func TestLoadStrategySource(t *testing.T) {
+	script, err := LoadSource("strategy.star", setup+"\ndef on_candle(ctx):\n    pass\n")
 	if err != nil {
 		t.Fatal(err)
 	}

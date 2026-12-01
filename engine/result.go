@@ -1,6 +1,6 @@
 package engine
 
-// BacktestResult retains the execution ledger and resolved order metadata per expiry.
+// BacktestResult retains execution ledgers for the script-requested simulations.
 type BacktestResult struct {
 	Executions []*Execution
 }

@@ -1,50 +1,78 @@
-# Lab frontend
+# Lab Chatbot frontend
 
-React, TypeScript, Vite, Tailwind CSS, and Monaco Editor, connected to the existing Go backtesting API.
+Next.js frontend adapted from [Vercel Chatbot](https://github.com/vercel/chatbot).
+Uses its sidebar/UI primitives, chat layout conventions, `useChat`, and the native
+AI SDK `DefaultChatTransport`. See LICENSE and THIRD_PARTY_NOTICES.md.
 
-Requires Node.js 22.12+ (or a newer supported LTS release).
+## Run locally
 
-```sh
+Requires Node.js 22.12+ (or newer supported LTS) and npm.
+
+```powershell
 cd frontend
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev
 ```
 
-Open the local URL printed by Vite (normally http://localhost:5173).
-On Windows PowerShell, use `npm.cmd` if execution policy blocks `npm`.
+Open http://localhost:3000. Start the Python agent on port 8001 and Go server on
+port 8080 separately. The frontend contains no model credentials or database
+access, authentication, provider selection, uploads, or artifact execution.
 
-```sh
-npm run build
-npm run preview
-```
-
-## Backend connection
-
-Run the Go server separately on port 8080. For strategy chat, also start the Python agent on port 8001 and set `AGENT_BASE_URL` in the Go environment; see [agent setup](../agent/README.md). Vite proxies `/api` to Go during development, so no backend CORS changes are required. Never put `OPENAI_API_KEY` in frontend configuration.
-
-To use another backend address, copy `.env.example` to `.env.local` and change:
+Optional server-side environment variables (`.env.local` or OS environment):
 
 ```text
-VITE_API_PROXY_TARGET=http://localhost:8080
+AGENT_BASE_URL=http://127.0.0.1:8001
+GO_BASE_URL=http://127.0.0.1:8080
+LAB_USER_ID=2
 ```
 
-You can also set this variable in the shell. Restart Vite after changing it.
-User-scoped API calls send `X-User-ID` from `src/config.ts` (currently user 2). That user must already exist in PostgreSQL; this temporary development identifier is not authentication.
+`LAB_USER_ID` is the existing development user identity, not authentication.
+The server proxy forwards it as `X-User-ID`. Never put OPENAI_API_KEY here.
+The Next.js proxy sends chat/history/messages and GET backtests to Python; POST
+backtests goes to Go. It passes SSE streams through without buffering them into
+JSON. Keep the Python/Go services private when deploying.
 
-The actual backend routes are unversioned (`/api/backtests`), and IDs are strings. Supported statuses are `PENDING`, `COMPLETED`, and `FAILED`.
+## Flow
 
-## User flows
+- New chat starts at `/`; the first message creates the chat using a client UUID.
+- `/api/chat` returns AI SDK UI message SSE v1, consumed by `useChat`.
+- Explanation/clarifications use text events. Successful generation includes a
+  persistent `data-script` part with `language` and complete `source`.
+- The frontend displays syntax-highlighted code, Copy, and Run Backtest controls.
+  No generated HTML/JavaScript is mounted. Run Backtest submits the exact source
+  to Go; generated scripts are never automatically executed.
+- `/chat/{id}` restores stored UI messages from `/api/messages?chatId=...`.
+  A disconnected active generation can reconnect through the SDK's stream endpoint.
+- Sidebar history comes from `/api/history`; titles use the first prompt.
+- `/backtests` and `/backtests/{id}` retain summary, positions/trades, and saved
+  script views. Pending backtest execution still uses ordinary status polling;
+  chat generation does not poll.
+- Chats remain in Python memory and disappear on restart. No database migration
+  or duplicate Next.js chat backend is included.
 
-- **Conversations**: New Conversation creates an empty chat. The sidebar lists conversation IDs; selecting one restores its history. Prompts use the conversation message API, then poll the returned assistant message every 1.5 seconds. Polling stops on completion, failure, navigation, or a network error (Check again retries the GET). Conversations remain available across navigation/reloads until the Go server restarts.
-- **Generated scripts**: Text blocks display as plain text. HTML blocks are rebuilt with a strict allowlist of `pre`, `code`, and the Run Backtest button; raw HTML, event attributes, links, and scripts are never mounted. Clicking Run Backtest submits that exact block's source through `POST /api/backtests`. Submission confirmation links to the run and My Backtests; the agent is not called again. POST requests are never automatically retried.
-- **Backtest detail**: Fetches immediately and checks again every three seconds while pending, without overlapping requests. Polling stops on completion, failure, or navigation. Temporary errors during pending polling retry at the same interval; initial load errors offer a Retry button. Navigating away cancels frontend requests, not backend execution.
-- **My Backtests**: Loads the user's runs in backend order, newest first. Refresh reloads manually; this page does not poll. Click a row to open its details.
-- **My Strategies / Templates**: Hidden from navigation. Their page components, routes, and API clients remain in code for future work; their previous editor workflows are not connected to conversation chat.
+## Checks
 
-Completed results show summary P&L and the actual backend trade fields. Monetary values are already in rupees; timestamps are displayed in the browser's local timezone. Open trades show a dash for null exit fields and P&L.
+```powershell
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+npm.cmd start
+```
 
-Routes: `/conversations` (default), `/conversations/:cid`, `/backtests`, and `/backtests/:id`. `/editor` redirects to Conversations. The hidden `/strategies` and `/templates` routes remain registered. Direct navigation works through Vite's SPA fallback.
+`npm test` includes a real Python SSE-to-JavaScript AI SDK compatibility test;
+install `agent/requirements.txt` in the independent agent venv first, or set
+AGENT_PYTHON to its interpreter. It uses a fake graph and makes no GPT requests.
 
-Monaco and its worker are bundled locally, with no editor CDN dependency.
-The DOMPurify override in `package.json` keeps Monaco's sanitizer dependency on a patched release.
-For production hosting, serve `dist/`, configure an SPA fallback to `index.html` for client-side routes, and route `/api` to the Go server. The Vite development proxy is not included in the production build.
+Browser tests (deterministic local fixtures, no database writes or paid calls):
+
+```powershell
+npx.cmd playwright install chromium
+npm.cmd run build
+npx.cmd playwright test
+```
+
+They start isolated Python/Next servers on ports 18001/3100 and close them after
+tests. Production never imports these fixtures. Screenshots/traces go to `.cache/`.
+There is no separate lint configuration; TypeScript, build, unit/SDK and browser
+checks are provided. Production needs a Node.js Next server; static hosting of
+the old Vite dist folder is no longer supported.

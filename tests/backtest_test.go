@@ -16,6 +16,25 @@ import (
 	"optionsbacktest/repository"
 )
 
+func TestRemovedAPIsAreNotRegistered(t *testing.T) {
+	_, server := setupAPI(t)
+	for _, endpoint := range []struct{ method, path string }{
+		{"GET", "/api/backtests"}, {"GET", "/api/backtests/1"},
+		{"POST", "/api/conversations"}, {"GET", "/api/conversations"},
+		{"POST", "/api/strategies"}, {"GET", "/api/strategies"},
+		{"PUT", "/api/strategies/1"}, {"GET", "/api/templates"},
+	} {
+		request, err := http.NewRequest(endpoint.method, server.URL+endpoint.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, _ := sendRequest(t, server, request)
+		if response.StatusCode != http.StatusNotFound {
+			t.Errorf("%s %s: got %d", endpoint.method, endpoint.path, response.StatusCode)
+		}
+	}
+}
+
 func TestCreateBacktestAccepted(t *testing.T) {
 	mock, server := setupAPI(t)
 	script := "def initialize(ctx):\n    pass\n# user's script"

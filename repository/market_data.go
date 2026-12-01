@@ -29,16 +29,6 @@ func (r *Repository) GetUnderlying(ctx context.Context, symbol string) (models.U
 	return underlying, nil
 }
 
-// OptionExpiryExists checks whether an expiry is registered for the symbol.
-func (r *Repository) OptionExpiryExists(ctx context.Context, symbol string, expiry time.Time) (bool, error) {
-	r.logger.DebugContext(ctx, "checking option expiry", "symbol", symbol, "expiry", expiry)
-	var exists bool
-	if err := r.db.QueryRowContext(ctx, queryOptionExpiryExists, symbol, expiry).Scan(&exists); err != nil {
-		return false, fmt.Errorf("check option expiry for %s: %w", symbol, err)
-	}
-	return exists, nil
-}
-
 // GetExpiries returns distinct expiry dates in ascending order within the inclusive range.
 // The expiry range selects contracts, not the strategy's trading timestamps.
 func (r *Repository) GetExpiries(
@@ -76,24 +66,6 @@ func (r *Repository) GetExpiries(
 	return expiries, nil
 }
 
-// GetOptionContract resolves a unique contract. Strike prices are in paise.
-// Missing contracts return a wrapped sql.ErrNoRows.
-func (r *Repository) GetOptionContract(
-	ctx context.Context,
-	underlyingID int64,
-	expiry time.Time,
-	strikePrice models.Price,
-	optionType models.OptionType,
-) (models.Option, error) {
-	r.logger.DebugContext(ctx, "fetching option contract",
-		"underlying_id", underlyingID,
-		"expiry", expiry,
-		"strike_price", strikePrice,
-		"option_type", optionType,
-	)
-	return r.queryOptionContract(ctx, underlyingID, expiry, strikePrice, optionType)
-}
-
 // GetOptionContractByTradingSymbol reads the stored symbol without ingestion.
 func (r *Repository) GetOptionContractByTradingSymbol(ctx context.Context, tradingSymbol string) (models.Option, error) {
 	r.logger.DebugContext(ctx, "fetching option contract by trading symbol", "tradingsymbol", tradingSymbol)
@@ -117,24 +89,6 @@ func (r *Repository) GetOptionTradingSymbol(ctx context.Context, underlyingID in
 		return "", fmt.Errorf("get option trading symbol: %w", err)
 	}
 	return symbol, nil
-}
-
-func (r *Repository) queryOptionContract(ctx context.Context, underlyingID int64, expiry time.Time, strikePrice models.Price, optionType models.OptionType) (models.Option, error) {
-	var contract models.Option
-	err := r.db.QueryRowContext(ctx, queryGetOptionContract, underlyingID, expiry, strikePrice, optionType).Scan(
-		&contract.ID,
-		&contract.UnderlyingID,
-		&contract.ExpiryID,
-		&contract.Expiry,
-		&contract.StrikePrice,
-		&contract.OptionType,
-		&contract.UnderlyingSymbol,
-		&contract.LotSize,
-	)
-	if err != nil {
-		return models.Option{}, fmt.Errorf("get option contract: %w", err)
-	}
-	return contract, nil
 }
 
 // GetUnderlyingCandle returns the earliest available candle at or after startTime,
@@ -164,19 +118,6 @@ func (r *Repository) GetUnderlyingCandle(
 	)
 	if err != nil {
 		return models.Candle{}, fmt.Errorf("get underlying candle: %w", err)
-	}
-	return candle, nil
-}
-
-// GetLatestCompletedUnderlyingCandle returns the latest one-minute bar whose
-// close time is at or before at. It never returns an unfinished candle.
-func (r *Repository) GetLatestCompletedUnderlyingCandle(ctx context.Context, underlyingID int64, at time.Time) (models.Candle, error) {
-	r.logger.DebugContext(ctx, "fetching latest completed underlying candle", "underlying_id", underlyingID, "at", at)
-	var candle models.Candle
-	if err := r.db.QueryRowContext(ctx, queryGetLatestCompletedUnderlyingCandle, underlyingID, at).Scan(
-		&candle.Timestamp, &candle.Timeframe, &candle.Open, &candle.High, &candle.Low, &candle.Close, &candle.Volume,
-	); err != nil {
-		return models.Candle{}, fmt.Errorf("get latest completed underlying candle: %w", err)
 	}
 	return candle, nil
 }

@@ -1,32 +1,37 @@
 {
-  "name": "lab-frontend",
-  "private": true,
+  "name": "lab-chatbot",
   "version": "0.1.0",
-  "type": "module",
-  "overrides": {
-    "dompurify": "^3.4.17"
-  },
+  "private": true,
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@monaco-editor/react": "^4.7.0",
+    "@ai-sdk/react": "4.0.16",
+    "@streamdown/code": "^1.0.3",
+    "ai": "7.0.15",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "lucide-react": "^1.70.0",
-    "monaco-editor": "^0.57.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.5"
+    "next": "16.4.6",
+    "radix-ui": "^1.6.1",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "streamdown": "^2.3.0",
+    "swr": "^2.4.2",
+    "tailwind-merge": "^3.6.0",
+    "tailwindcss": "^4.3.2"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.2.1",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.6"
+    "@playwright/test": "^1.61.1",
+    "@tailwindcss/postcss": "^4.3.2",
+    "@types/node": "^24.13.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tsx": "^4.23.0",
+    "typescript": "^5.6.3"
   }
 }
