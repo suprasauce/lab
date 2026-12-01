@@ -3,6 +3,7 @@ package scripting
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.starlark.net/starlark"
@@ -16,7 +17,7 @@ type strategyContext struct {
 	repo          *repository.Repository
 	initializing  bool
 	configured    bool
-	getExpiries   func(string, time.Time, time.Time) ([]time.Time, error)
+	getExpiries   func(string, time.Time, time.Time, string) ([]time.Time, error)
 	simulateRange func(time.Time, time.Time) error
 	execution     *engine.Execution
 	state         *starlark.Dict
@@ -87,9 +88,13 @@ func (c *strategyContext) expiries(_ *starlark.Thread, b *starlark.Builtin, args
 	if !c.initializing || !c.configured {
 		return nil, fmt.Errorf("get_expiries requires configure during initialize")
 	}
-	var underlying, start, end string
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "underlying", &underlying, "start", &start, "end", &end); err != nil {
+	var underlying, start, end, expiryType string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "underlying", &underlying, "start", &start, "end", &end, "expiry_type?", &expiryType); err != nil {
 		return nil, err
+	}
+	expiryType = strings.ToUpper(expiryType)
+	if expiryType != "" && expiryType != "MONTHLY" && expiryType != "WEEKLY" {
+		return nil, fmt.Errorf("expiry_type %q is not supported: expected MONTHLY or WEEKLY", expiryType)
 	}
 	if underlying == "" {
 		return nil, fmt.Errorf("underlying must be nonempty")
@@ -105,7 +110,7 @@ func (c *strategyContext) expiries(_ *starlark.Thread, b *starlark.Builtin, args
 	if startDate.After(endDate) {
 		return nil, fmt.Errorf("start_date must not be after end date")
 	}
-	dates, err := c.getExpiries(underlying, startDate, endDate)
+	dates, err := c.getExpiries(underlying, startDate, endDate, expiryType)
 	if err != nil {
 		return nil, fmt.Errorf("get expiries: %w", err)
 	}

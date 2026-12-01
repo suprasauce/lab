@@ -52,8 +52,8 @@ func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestRes
 	s.context = c
 	callbackThread := &starlark.Thread{Name: s.thread.Name + ":on_candle"}
 	callbackThread.SetLocal("strategy_context", c)
-	c.getExpiries = func(underlying string, start, end time.Time) ([]time.Time, error) {
-		return e.GetExpiries(ctx, underlying, start, end)
+	c.getExpiries = func(underlying string, start, end time.Time, expiryType string) ([]time.Time, error) {
+		return e.GetExpiries(ctx, underlying, start, end, expiryType)
 	}
 	c.simulateRange = func(start, end time.Time) error {
 		c.initializing = false

@@ -36,6 +36,7 @@ func (r *Repository) GetExpiries(
 	underlyingID int64,
 	startExpiry time.Time,
 	endExpiry time.Time,
+	expiryType string,
 ) ([]time.Time, error) {
 	if startExpiry.After(endExpiry) {
 		return nil, fmt.Errorf("get expiries: start expiry must not be after end expiry")
@@ -45,8 +46,9 @@ func (r *Repository) GetExpiries(
 		"underlying_id", underlyingID,
 		"start_expiry", startExpiry,
 		"end_expiry", endExpiry,
+		"expiry_type", expiryType,
 	)
-	rows, err := r.db.QueryContext(ctx, queryGetExpiries, underlyingID, startExpiry, endExpiry)
+	rows, err := r.db.QueryContext(ctx, queryGetExpiries, underlyingID, startExpiry, endExpiry, expiryType)
 	if err != nil {
 		return nil, fmt.Errorf("query expiries: %w", err)
 	}

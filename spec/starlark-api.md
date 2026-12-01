@@ -1,170 +1,352 @@
 # Lab Starlark API
 
-Reference for generating strategies against the current Go implementation. Starlark
-is Python-like, but it is not Python: do not import Python libraries or invent APIs.
+Authoritative reference for the current Go engine. Generate code from these rules,
+not from conventions used by brokers or other backtesting libraries. Starlark is
+Python-like, not Python: use its built-ins and the APIs below, without imports.
+
+## Essential rules
+
+| Topic | Exact Lab behavior |
+|---|---|
+| Option quantity | Signed **lots**, everywhere exposed to the script: `-1` sells one lot, `+1` buys one lot. |
+| Underlying quantity | Signed units: `+1` buys one NIFTY unit. |
+| Lot size | The engine multiplies option P&L by units per lot internally. Do not multiply a trade quantity by `get_lot_size()`. |
+| Price | Numbers in rupees, not integer paise. |
+| Execution | `place_trade()` executes immediately at the supplied price and current simulation minute. |
+| Candle | The current minute's full Open, High, Low, and Close are available. The script chooses how to use them. |
+| Simulation | Each `simulate()` has fresh positions, trades, and indicator state. |
+| Script state | `ctx.state` persists between simulations until explicitly cleared. |
+| Position exit | The script must close positions; the engine does not close them automatically. |
+
+A request saying "sell one option lot" is fully specified as `quantity=-1`.
+Do not ask whether to convert it to underlying units. A request explicitly asking
+for each expiry in a date range means iterate those expiries; do not replace it
+with one cached nearest expiry. Ask follow-ups for genuinely missing trading
+rules or unavailable API capabilities, not to reconfirm rules already supplied.
 
 ## The script controls the candle
 
-Each `on_candle(ctx)` callback represents one simulation minute. The callback
-receives a context, not a candle argument: use `ctx.get_candle(symbol)` to access
-that instrument's candle, or `position.candle` for an open position.
+Each `on_candle(ctx)` callback represents one simulation minute. It receives a
+context, not a candle argument. Fetch an instrument with `ctx.get_candle(symbol)`
+or inspect an open position's `position.candle`.
 
-At `ctx.time == "09:19"`, the full **09:19–09:20** candle is available, including
-Open, High, Low, and Close. The script decides how to use those values:
+At `ctx.time == "09:19"`, the full **09:19-09:20** one-minute candle is available.
+The script may use its Open, High, Low, Close, or a numeric expression for signals
+and execution. The engine does not impose a High/Low path, process stops, or
+choose trade prices. If intrabar ordering matters, specify it in the strategy.
 
-- Choose prices for signals, entries, exits, stops, and adjustments.
-- Use any OHLC value or a numeric expression as a trade's execution price.
-- Decide whether and in what order to evaluate intrabar prices. There is no
-  engine-defined High/Low path or automatic stop-loss processing.
-- Execute several trades within the same callback; later statements can observe
-  the updated position. Entry and exit can happen within the same candle.
+`place_trade()` is synchronous. Multiple trades can happen in the same callback,
+including entry at Open and exit at Close. All receive the same minute timestamp.
+The script author owns chronological consistency: a decision using Close does
+not automatically justify a fill at that candle's earlier Open.
 
-`ctx.place_trade(symbol, quantity, price)` executes immediately at the price the
-script supplies. The script author owns chronological consistency, including
-whether a decision using Close can justify a chosen execution price.
+A missing current candle returns `None`; the clock continues. Choose whether to
+skip, retry, or use an explicitly specified numeric execution price. A missing
+candle is different from an unknown instrument or database error, which raises
+an error. Do not silently substitute another candle or invent a price.
 
-The engine advances the minute clock, retrieves data, resolves instruments,
-applies position accounting, and records results. It does not choose the strategy's
-rules or execution prices. Missing instrument candles return `None`; the clock
-still advances and the script decides what to do.
+## Lifecycle, time, and state
 
-## Lifecycle and time
+Define both `initialize(ctx)` and `on_candle(ctx)`.
 
-- Define `initialize(ctx)` and `on_candle(ctx)`.
-- `initialize` runs once. Call `ctx.configure()` before discovering expiry ranges
-  or starting simulations. It takes no arguments and can be called only once.
-- `ctx.simulate(start_date, end_date)` runs synchronously over inclusive calendar
-  dates. It is available only during initialization.
-- The engine advances one minute at a time on sessions with NIFTY candle data.
-  `on_candle` runs from **09:15 through 15:29 IST**. At 15:30, positions receive
-  their final completed-candle P&L update without a script callback.
-- Every simulation has fresh positions, trades, and indicator state. Positions
-  are not automatically closed at session or simulation end.
-- `ctx.state` is a mutable dictionary. It persists across callbacks and simulations
-  within a backtest. Use `ctx.state.clear()` or `ctx.clear_state()` explicitly.
-  For fresh daily positions, call `simulate(day, day)` separately for each day.
-- Top-level script globals are frozen after loading; keep mutable runtime state
-  in `ctx.state`.
+1. `initialize` runs once. Call `ctx.configure()` once, with no arguments.
+2. Discover any required expiry ranges during initialization.
+3. Call `ctx.simulate(start_date=..., end_date=...)` during initialization. It runs
+   synchronously, invokes `on_candle` repeatedly, then returns to the next line
+   in `initialize`. Dates are inclusive.
+4. Each simulation starts with fresh positions, trades, and indicator state.
+   It does not clear `ctx.state`. Clear the dictionary explicitly when required.
 
-During callbacks, `ctx.date` is `"YYYY-MM-DD"` and `ctx.time` is `"HH:mm"` in
-Asia/Kolkata. Compare time using padded strings, e.g. `ctx.time >= "09:30"`.
-Use `date.add(date, days)` to shift an ISO date by calendar days, including holidays.
+`ctx.date` is `"YYYY-MM-DD"` and `ctx.time` is padded 24-hour `"HH:mm"`, both in
+Asia/Kolkata, during callbacks. Compare times as strings: `ctx.time >= "15:15"`.
+They are `None` outside an active callback.
 
-## Context functions
+Sessions are determined by stored NIFTY data, not a separate holiday calendar.
+Callbacks run every minute from **09:15 through 15:29**. At 15:30 the engine updates
+final completed-candle P&L without invoking the script. Do not schedule a callback
+condition that first becomes true at 15:30.
 
-All arguments shown are required. Positional and keyword arguments are supported.
-Except where initialization is specified, functions require an active `on_candle`.
+Top-level globals are frozen after loading. Keep mutable state in `ctx.state`,
+which supports normal Starlark dictionary operations such as `.get()`, `.clear()`,
+and `.update()`. A fresh backtest starts with an empty dictionary. For an intraday
+strategy with fresh positions each day, call `simulate(day, day)` separately and
+clear state before each call. A single six-month simulation can hold positions
+overnight; it is not automatically intraday.
 
-| Function | Return / behavior |
+## Context API
+
+Arguments are required unless explicitly marked optional. Positional and keyword arguments are supported.
+Functions marked callback-only require an active `on_candle`.
+
+| Call | When | Return and behavior |
+|---|---|---|
+| `ctx.configure()` | Once in `initialize` | `None`; no configuration arguments. |
+| `ctx.simulate(start_date, end_date)` | `initialize`, after configure | `None` after an inclusive date-range simulation finishes. Both arguments are ISO date strings. |
+| `ctx.get_expiries(underlying, start, end, expiry_type="")` | `initialize`, after configure | Ascending list of stored expiry objects in the inclusive range, or `[]`. Optional type MONTHLY selects only monthly rows; WEEKLY includes weekly and monthly rows. Omission/empty string returns all types. Type is case-insensitive. |
+| `ctx.get_expiry(underlying, expiry_type, offset)` | Callback only | Selected expiry object or `None`. Type is MONTHLY or WEEKLY (case-insensitive). |
+| `ctx.get_candle(tradingsymbol)` | Callback only | Current one-minute candle or `None` when missing. Unknown symbols raise an error. |
+| `ctx.get_lot_size(tradingsymbol)` | Callback only | Units per lot for options; `1` for an underlying. No position is required. |
+| `ctx.option_chain(underlying, expiry, option_type, filter)` | Callback only | Trading symbol string or `None`. Expiry is an ISO date string; type is CE or PE. |
+| `ctx.place_trade(tradingsymbol, quantity, price)` | Callback only | Immediate execution; returns the recorded trade ID, such as `"1/1"`. Quantity is signed lots for options or units for underlyings. |
+| `ctx.get_positions(tradingsymbol)` | Callback only | A list containing the symbol's position, whether open or closed, or `[]` if never traded in this simulation. |
+| `ctx.clear_state()` | Initialization or callback | Clears the same dictionary; returns `None`. Equivalent to `ctx.state.clear()`. |
+
+## Sizing and trade execution
+
+**Option trade quantities are lots, not shares or underlying units.** Position
+quantities returned by `get_positions()` use the same convention.
+
+```python
+# Fragments inside on_candle; symbol and candle were obtained by the script.
+ctx.place_trade(tradingsymbol=symbol, quantity=-1, price=candle.open)  # Sell 1 lot.
+ctx.place_trade(tradingsymbol=symbol, quantity=2, price=candle.open)   # Buy 2 lots.
+
+positions = ctx.get_positions(symbol)
+if positions and positions[0].quantity != 0:
+    ctx.place_trade(symbol, -positions[0].quantity, candle.open)      # Close all.
+```
+
+If a lot contains 65 units, `quantity=-65` means **65 short lots**, not one lot.
+Use `get_lot_size()` for calculations such as P&L, not to convert order sizing.
+For a one-lot short entered at INR 100 and closed at INR 80 with lot size 65,
+realized P&L is `(80 - 100) * -1 * 65 = INR 1,300`. The engine applies this multiplier.
+
+Prices are finite nonnegative numbers in rupees and rounded to integer paise
+internally. The exact supplied price is used, even outside the candle range.
+An explicit-price trade can succeed without a candle; scripts choosing OHLC
+execution should check `candle != None` first. Quantity must be a nonzero integer.
+
+There is one position per symbol per simulation. Same-direction additions update
+the weighted average. Partial exits realize P&L on the closed portion and retain
+the remaining average. Crossing zero closes existing exposure and holds any excess
+in the same position at the trade's price. Reopening reuses that position and
+preserves cumulative realized P&L. Fetch positions again after a trade: returned
+position values are read-only snapshots.
+
+For one-time entry, record a marker only after a successful trade. Do not clear
+that marker when closing unless re-entry was requested. A flag meaning "currently
+open" alone is insufficient: setting it false on exit can trigger another entry.
+For multiple legs, retry missing exits independently so an already-closed leg
+cannot prevent another leg from closing.
+
+## Expiry selection and date ranges
+
+An expiry object exposes only:
+
+| Member | Meaning |
 |---|---|
-| `ctx.configure()` | Initialization only; returns `None`. |
-| `ctx.simulate(start_date, end_date)` | Initialization only; ISO date strings; returns `None` after execution. |
-| `ctx.get_expiries(underlying, start, end)` | Initialization after configuration; ascending list of stored expiry objects within the inclusive ISO date range, or `[]`. |
-| `ctx.get_expiry(underlying, expiry_type, offset)` | Expiry object or `None`. Type is `"MONTHLY"` or `"WEEKLY"` (case-insensitive). Offset `0` is the nearest stored expiry on/after `ctx.date`, `1` the following expiry, `-1` the one before the base. Weekly selection includes monthly expiry weeks. |
-| `ctx.get_candle(tradingsymbol)` | Current minute's full 1-minute candle, or `None` if missing. Unknown instruments raise an error. |
-| `ctx.get_lot_size(tradingsymbol)` | Integer units per lot from an option's expiry; `1` for an underlying. Unknown instruments raise an error. No open position is required. |
-| `ctx.option_chain(underlying, expiry, option_type, filter)` | Selected trading symbol string or `None` when no matching current data/contract is available. `expiry` is an ISO date string; `option_type` is `"CE"` or `"PE"`. Unavailable option-chain ingestion or database failures raise errors. |
-| `ctx.place_trade(tradingsymbol, quantity, price)` | Executes immediately and returns a trade ID string, e.g. `"1/1"`. See execution rules below. |
-| `ctx.get_positions(tradingsymbol)` | List containing the symbol's position, open or closed, or `[]` if it has never been traded in this simulation. |
-| `ctx.clear_state()` | Clears the same state dictionary; returns `None`. Also usable during initialization. |
+| `.date` | ISO expiry-date string. |
+| `.underlying` | Underlying symbol string. |
+| `.get_dte(date)` | Calendar days from the supplied ISO date string to expiry; negative after expiry. |
 
-Expiry objects expose `.date` (ISO string), `.underlying` (symbol), and
-`.get_dte(date)` (integer calendar days from the supplied ISO date to expiry).
+During a callback, calculate `dte = expiry.get_dte(ctx.date)`. Calendar DTE counts
+weekends and holidays. The global `date.add(iso_date, days)` also uses calendar days.
 
-## Option selection and indicators
+### Range discovery versus nearest expiry
 
-Construct selection requests with the global `filter(type, value)` function:
+- `get_expiries("NIFTY", start, end)` selects **expiry dates**, not entry dates.
+  For example, a January expiry can have a 45-DTE simulation start in December.
+  Respect whether the user's date range constrains expiries or actual trading days.
+- `get_expiries(..., expiry_type="MONTHLY")` retrieves monthly rows directly
+  from PostgreSQL. Use it for a requested monthly expiry range, without asking
+  the user to supply an exchange calendar.
+- `get_expiries(..., expiry_type="WEEKLY")` includes monthly expiry weeks.
+  Omit the optional filter (or use an empty string) to retrieve all stored types.
+  Do not label an unfiltered result as monthly. Expiry objects expose no type
+  attribute; do not infer expiry dates from weekday rules.
+- `get_expiry("NIFTY", "MONTHLY", 0)` is callback-only and returns the nearest
+  stored monthly expiry on or after `ctx.date`. Offset `1` selects the following
+  expiry; `-1` selects the expiry before that base. The base must exist.
+- WEEKLY selection includes monthly expiry rows so the last expiry week of a
+  month is not skipped. It is not necessarily an expiry in the current calendar week.
+- Caching a nearest expiry forever will not advance it after expiry. Select again
+  when the trading rules require a new expiry, or simulate each explicit expiry.
 
-| Filter type | Value and behavior |
+For separate monthly simulations, discover the filtered range during initialize,
+then clear state and simulate expiry minus 45 calendar days through each expiry.
+An empty result means no matching rows are registered. Do not invent missing dates.
+For intraday nearest-monthly selection, use get_expiry during the callback instead;
+that is different from independent per-expiry simulations.
+
+## Option selection
+
+```python
+symbol = ctx.option_chain(
+    underlying="NIFTY",
+    expiry=expiry.date,
+    option_type="CE",
+    filter=filter(type="delta", value=0.20),
+)
+```
+
+The global `filter(type, value)` constructs a selection request, not a contract.
+`option_chain()` returns a trading symbol; fetch its current candle separately.
+
+| Filter | Value and selection |
 |---|---|
-| `"offset"` | Whole-number offset from `-40` to `40`. ATM is the current underlying Open rounded to the nearest ₹50, with midpoint rounded upward. Positive offsets increase strike; negative offsets decrease it, for both CE and PE. |
-| `"delta"` | Target absolute delta from `0.10` to `1`, inclusive. Selects the closest valid magnitude using current-minute underlying and option Opens and time to expiry at `ctx.time`. |
-| `"price"` | Accepted by the constructor, but selection is not implemented and raises an error. |
+| `offset` | Integer from -40 through 40. ATM is current underlying Open rounded to nearest INR 50; midpoint rounds upward. Positive increases strike; negative decreases it for either CE or PE. |
+| `delta` | Absolute magnitude from 0.10 through 1 inclusive. Chooses the closest valid magnitude using current-minute underlying and option Opens and time to expiry. Use positive `0.20` for both CE and PE. |
+| `price` | Constructor accepts this type, but selection is not implemented and raises an error. |
 
-For offset and delta, missing current-minute underlying data does not fall back to
-another minute or the previous session. The engine reads PostgreSQL only; scripts
-do not trigger external ingestion.
+Selection reads PostgreSQL only. It never starts ingestion. Missing matching
+current data or a suitable contract can return `None`; missing option-chain
+availability or database errors raise errors. Offset/delta do not fall back to a
+previous minute's underlying candle. Do not assume a missing price is zero.
 
-`chart.ema(tradingsymbol, period, timeframe)` returns a numeric EMA in rupees, or
-`None` if no complete aggregated candle is available. Period must be a positive
-integer; only `"5m"` is exposed. It aggregates stored 1-minute candles into complete
-5-minute candles aligned to 09:15, seeds from the first complete Close, and updates
-incrementally. At 09:20, the 09:15–09:20 candle can contribute. Incomplete windows
-are skipped; a missing latest window can leave the previous EMA available.
+## Candle, position, and indicator values
 
-## Candle and position values
+Candle attributes are `timestamp` (RFC3339 IST start-time string), `open`, `high`,
+`low`, and `close` (numbers in rupees). At 09:30 the candle starts at 09:30, not 09:29.
 
-Candle attributes: `timestamp` (RFC3339 IST start-time string), `open`, `high`,
-`low`, and `close` (numbers in rupees).
-
-Position attributes:
-
-| Attribute | Meaning |
+| Position attribute | Meaning |
 |---|---|
-| `simulation_id` | String identifying the simulation within this backtest. |
-| `status` | `"OPEN"` when quantity is nonzero; otherwise `"CLOSED"`. |
-| `quantity` | Signed integer lots for options or units for underlyings. |
-| `average_price` | Weighted average price of open exposure, in rupees. |
-| `realized_pnl` | Accumulated realized P&L in rupees across closes and reopenings. |
-| `candle` | Current minute's full candle; `None` if missing or position closed. |
+| `simulation_id` | String identifying the simulation in this backtest. |
+| `status` | OPEN when quantity is nonzero, otherwise CLOSED. |
+| `quantity` | Signed lots for options or signed units for underlyings. |
+| `average_price` | Weighted entry price of current exposure, in rupees. |
+| `realized_pnl` | Cumulative realized P&L in rupees across closes and reopenings. |
+| `candle` | Current full candle; `None` when missing or position closed. |
 
-Values are read-only snapshots. Fetch positions again after a trade to observe
-changes. To calculate unrealized P&L at a script-selected price:
+Calculate unrealized P&L at a chosen price as:
 
-`(price - position.average_price) * position.quantity * ctx.get_lot_size(symbol)`
+```python
+unrealized = (price - position.average_price) * position.quantity * ctx.get_lot_size(symbol)
+```
 
-## Execution rules
+Separately, internal P&L history marks a candle's Close only after it finishes.
+At 09:18, the engine marks the 09:17 Close while exposing the 09:18 candle. Missing
+completed candles retain the last mark and skip that periodic history point.
+These accounting marks do not choose execution prices.
 
-- `place_trade` takes a nonempty trading symbol, nonzero signed integer quantity,
-  and finite nonnegative numeric price in rupees. Prices are rounded to integer
-  paise internally. Positive quantity buys; negative quantity sells.
-- The supplied price is used immediately, even if outside the candle range.
-  Missing candle data does not prohibit an explicit-price trade. Successful calls
-  return the actual recorded trade ID; position changes are visible immediately.
-- There is one position per symbol per simulation. Adding in the same direction
-  updates its weighted average, rounded to the nearest paise. Partial exits realize
-  P&L only on closed quantity and preserve the remaining average. Crossing through
-  zero realizes the old exposure, then holds the excess in the same position at
-  the trade's price. One call records one trade with the full signed quantity.
-- Trades use the current minute timestamp. Multiple trades in that minute have
-  distinct IDs but the same timestamp. No order queue, order lookup, or fill policy
-  exists.
-- Missing data commonly returns `None` or an empty list as documented above;
-  malformed arguments, unknown symbols, and repository errors fail the backtest.
+`chart.ema(tradingsymbol, period, timeframe)` is callback-only. Period is a positive
+integer and timeframe must be `"5m"`. It aggregates stored one-minute data into
+complete five-minute windows aligned to 09:15. At 09:20, the 09:15-09:20 candle can
+contribute; it does not use the unfinished 09:20-09:25 window. This differs from
+`get_candle()`, which exposes the current full one-minute OHLC.
 
-### Internal P&L history
+EMA seeds from the first complete aggregated Close and updates incrementally.
+It can return a value before `period` complete bars have accumulated. It returns
+`None` if no complete aggregated candle is available; missing newer windows can
+leave a previous EMA available. Do not assume a crossover must occur on the
+current one-minute candle just because the callback ran.
 
-Separate from script decisions, the engine marks unrealized P&L when a candle
-finishes. At 09:18 it uses the 09:17 Close while exposing the 09:18 candle to the
-script. New exposure starts unmarked; missing completed candles preserve the last
-mark and skip the periodic history point. Realized P&L changes immediately when
-the script closes exposure. Internal marks do not determine execution prices.
+## Complete example: one entry per monthly expiry
 
-## Minimal example: Open entry and Close exit
+Rules: sell one lot each of the closest 20-delta CE and PE once per expiry, from
+09:30 when `21 < DTE <= 45`; exit from 15:15 when `DTE <= 21`, at current Opens.
+No adjustments or re-entry. Both entry candles must exist; exit legs retry
+independently when their candles are missing.
 
-This example buys one NIFTY unit at Open and sells it at Close within the first
-available candle from 09:30. Both trades execute during the same callback. The
-script explicitly chooses Open before Close; the engine imposes no price path.
+Monthly expiry dates are selected from PostgreSQL for January through June 2026.
+No manually supplied calendar or expiry-date guessing is needed.
 
 ```python
 def initialize(ctx):
     ctx.configure()
-    ctx.state.clear()
-    ctx.simulate(start_date="2026-01-05", end_date="2026-01-05")
+    expiries = ctx.get_expiries(
+        underlying="NIFTY", start="2026-01-01", end="2026-06-30",
+        expiry_type="MONTHLY",
+    )
+    for expiry in expiries:
+        ctx.state.clear()
+        ctx.state["expiry"] = expiry
+        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
 
 
 def on_candle(ctx):
-    if ctx.time < "09:30" or "entry_trade_id" in ctx.state:
+    expiry = ctx.state["expiry"]
+    dte = expiry.get_dte(ctx.date)
+
+    if dte <= 21:
+        if ctx.time >= "15:15":
+            for name in ["call", "put"]:
+                symbol = ctx.state.get(name + "_symbol")
+                if symbol == None:
+                    continue
+                positions = ctx.get_positions(symbol)
+                if not positions or positions[0].quantity == 0:
+                    continue
+                candle = ctx.get_candle(symbol)
+                if candle != None:
+                    ctx.place_trade(symbol, -positions[0].quantity, candle.open)
         return
 
-    candle = ctx.get_candle("NIFTY")
+    if dte > 45 or ctx.time < "09:30" or ctx.state.get("entered", False):
+        return
+
+    call = ctx.option_chain("NIFTY", expiry.date, "CE", filter("delta", 0.20))
+    put = ctx.option_chain("NIFTY", expiry.date, "PE", filter("delta", 0.20))
+    if call == None or put == None:
+        return
+    call_candle = ctx.get_candle(call)
+    put_candle = ctx.get_candle(put)
+    if call_candle == None or put_candle == None:
+        return
+
+    ctx.place_trade(call, -1, call_candle.open)
+    ctx.place_trade(put, -1, put_candle.open)
+    ctx.state.update({"entered": True, "call_symbol": call, "put_symbol": put})
+```
+
+The dates above constrain expiries; simulation includes the preceding 45 days.
+Entry at or below 21 DTE is deliberately excluded, even if no earlier data exists.
+If exit candles never become available before simulation ends, exposure remains
+open. There is no guaranteed or automatic liquidation.
+
+## Complete example: intraday one-lot ATM short call
+
+Rules: one entry per day from 09:30, nearest weekly expiry including monthly weeks,
+exit from 15:15. Both executions use current Open. Each day has fresh execution
+state; weekends/holidays with no session data are skipped by the engine.
+
+```python
+def initialize(ctx):
+    ctx.configure()
+    for i in range(181):
+        day = date.add("2026-01-01", i)
+        ctx.state.clear()
+        ctx.simulate(start_date=day, end_date=day)
+
+
+def on_candle(ctx):
+    if ctx.time >= "15:15":
+        symbol = ctx.state.get("symbol")
+        if symbol != None:
+            positions = ctx.get_positions(symbol)
+            candle = ctx.get_candle(symbol)
+            if positions and positions[0].quantity != 0 and candle != None:
+                ctx.place_trade(symbol, -positions[0].quantity, candle.open)
+        return
+
+    if ctx.time < "09:30" or "symbol" in ctx.state:
+        return
+    expiry = ctx.get_expiry("NIFTY", "WEEKLY", 0)
+    if expiry == None:
+        return
+    symbol = ctx.option_chain("NIFTY", expiry.date, "CE", filter("offset", 0))
+    if symbol == None:
+        return
+    candle = ctx.get_candle(symbol)
     if candle == None:
         return
-
-    ctx.state["entry_trade_id"] = ctx.place_trade(
-        tradingsymbol="NIFTY", quantity=1, price=candle.open,
-    )
-    ctx.state["exit_trade_id"] = ctx.place_trade(
-        tradingsymbol="NIFTY", quantity=-1, price=candle.close,
-    )
+    ctx.place_trade(symbol, -1, candle.open)
+    ctx.state["symbol"] = symbol
 ```
+
+Scheduled exits run before entry logic, so entry is not attempted after exit time.
+A missing exit candle is retried each minute through the final callback at 15:29.
+Daily simulations isolate results; they do not create an exit if every retry fails.
+
+## Before producing a strategy
+
+Check the requested behavior against this reference:
+
+- Use quantities in lots for options and rupees for prices.
+- Distinguish expiry-range selection from simulation/trading-date boundaries.
+- Reset state explicitly where the strategy calls for independent runs.
+- Make entries one-time unless re-entry is explicitly requested.
+- Preserve the requested entry and exit time comparisons.
+- Check missing entry data, and allow independent retries of missing exits.
+- Put mandatory exits ahead of indicator/selection guards that could return early.
+- Use only available attributes and arguments. If a required capability or input
+  is absent, identify that gap rather than inventing a method or exchange date.

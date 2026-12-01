@@ -71,7 +71,7 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 	mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(int64(7), "NIFTY"))
 	mock.ExpectQuery("FROM lab.option_expiry").WithArgs(int64(7),
-		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)).
+		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), "").
 		WillReturnRows(sqlmock.NewRows([]string{"expiry_date"}).AddRow(workerExpiry()))
 
 	session := time.Date(2026, 1, 5, 0, 0, 0, 0, workerExpiry().Location())

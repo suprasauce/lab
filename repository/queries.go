@@ -65,6 +65,8 @@ const queryGetExpiries = `
 	FROM lab.option_expiry
 	WHERE underlying_id = $1
 	  AND expiry_date BETWEEN $2::date AND $3::date
+	  AND ($4::text = '' OR expiry_type::text = $4::text
+	       OR ($4::text = 'WEEKLY' AND expiry_type = 'MONTHLY'))
 	ORDER BY expiry_date ASC;
 `
 

@@ -37,12 +37,12 @@ func (e *Engine) Repository() *repository.Repository {
 }
 
 // GetExpiries resolves the underlying and discovers available expiry dates.
-func (e *Engine) GetExpiries(ctx context.Context, symbol string, start, end time.Time) ([]time.Time, error) {
+func (e *Engine) GetExpiries(ctx context.Context, symbol string, start, end time.Time, expiryType string) ([]time.Time, error) {
 	underlying, err := e.marketDataRepository.GetUnderlying(ctx, symbol)
 	if err != nil {
 		return nil, fmt.Errorf("resolve underlying: %w", err)
 	}
-	return e.marketDataRepository.GetExpiries(ctx, underlying.ID, start, end)
+	return e.marketDataRepository.GetExpiries(ctx, underlying.ID, start, end, expiryType)
 }
 
 // Simulate executes an inclusive calendar-date range with fresh runtime state.
