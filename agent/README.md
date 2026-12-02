@@ -2,8 +2,30 @@
 
 Independent Python/FastAPI server with a two-node LangGraph workflow:
 clarify requirements, then generate Starlark and a plain-English explanation.
-It reads `../spec/starlark-api.md` into its instructions. It does not access
-PostgreSQL, execute scripts, analyze results, or repair failed backtests.
+The workflow reads `../spec/starlark-api.md` into its instructions. It does not
+execute scripts, analyze results, or repair failed backtests. Separate backtest
+read services access the shared PostgreSQL database.
+
+## Code structure
+
+```text
+agent/
+├── main.py          # App lifecycle and route registration
+├── controller/      # One HTTP controller per API; shared stream.py SSE helper
+├── service/         # One corresponding service per API; shared ownership helper
+├── workflow/        # LangGraph graph.py and prompts.py
+├── state.py         # App-scoped conversations, active tasks, and workflow instance
+├── validation.py    # Shared user/ID validation and consistent error handlers
+├── errors.py        # Application errors translated at the HTTP boundary
+├── schemas.py       # Pydantic request models
+└── database.py      # Existing PostgreSQL reads
+```
+
+Controllers handle HTTP input/output and reuse validation dependencies. Services
+handle application logic and share one state container per app, rather than one
+map per API. Workflow code handles clarification/generation. main.py starts and
+closes the workflow client and cancels active tasks at shutdown. Public endpoints,
+message shapes, and SSE events are unchanged by this split.
 
 From this directory, in PowerShell:
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 def instructions():
-    reference = (Path(__file__).resolve().parents[1] / "spec" / "starlark-api.md").read_text(encoding="utf-8")
+    reference = (Path(__file__).resolve().parents[2] / "spec" / "starlark-api.md").read_text(encoding="utf-8")
     return """You generate Starlark trading strategies for Lab.
 The appended Lab API reference is authoritative about engine behavior. Do not
 substitute broker conventions, general trading assumptions, or claims made in

@@ -4,7 +4,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from openai import AsyncOpenAI
 
-from prompts import instructions
+from workflow.prompts import instructions
 from schemas import Clarification, GeneratedStrategy
 
 

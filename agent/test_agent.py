@@ -167,15 +167,73 @@ class DatabaseTests(unittest.TestCase):
             self.assertIsNone(database.get_backtest(7, 3))
 
 
+class ServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_services_share_state_without_http_requests(self):
+        from errors import ServiceError
+        from schemas import ChatRequest
+        from service.chat import submit
+        from service.get_messages import get_messages
+        from service.list_history import list_history
+        from service.resume_chat import resume
+        from state import AgentState
+
+        state = AgentState(graph=FakeGraph(hold=True))
+        reply, task = submit(state, ChatRequest.model_validate(prompt()), 2)
+        try:
+            self.assertIs(resume(state, "chat1", 2)[0], reply)
+            self.assertEqual(get_messages(state, "chat1", 2)["messages"][-1]["metadata"]["status"], "PENDING")
+            self.assertEqual(list_history(state, 2)["chats"][0]["id"], "chat1")
+            self.assertEqual(list_history(state, 3)["chats"], [])
+            with self.assertRaises(ServiceError) as failure:
+                get_messages(state, "chat1", 3)
+            self.assertEqual(failure.exception.status_code, 404)
+            with self.assertRaises(ServiceError) as failure:
+                submit(state, ChatRequest.model_validate(prompt(mid="overlap")), 2)
+            self.assertEqual(failure.exception.status_code, 409)
+            state.graph.gate.set()
+            await task
+            self.assertEqual(reply["metadata"]["status"], "COMPLETED")
+            self.assertIsNone(resume(state, "chat1", 2))
+            self.assertEqual(state.tasks, set())
+            self.assertEqual(AgentState().conversations, {})
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_application_starts_with_moved_workflow_without_model_requests(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-only"}):
+            with TestClient(create_app()) as client:
+                self.assertEqual(client.get("/api/history", headers={"X-User-ID": "2"}).json(),
+                                 {"chats": [], "hasMore": False})
+                self.assertIsNotNone(client.app.state.agent.graph)
+
+    def test_all_controllers_use_shared_user_validation(self):
+        with TestClient(create_app(FakeGraph())) as client:
+            endpoints = [
+                ("GET", "/api/history"), ("GET", "/api/messages?chatId=x"),
+                ("POST", "/api/chat"), ("GET", "/api/chat/x/stream"),
+                ("GET", "/api/backtests"), ("GET", "/api/backtests/1"),
+            ]
+            for method, path in endpoints:
+                for value in (None, "0", "invalid", "9223372036854775808"):
+                    headers = {} if value is None else {"X-User-ID": value}
+                    kwargs = {"json": prompt()} if method == "POST" else {}
+                    response = client.request(method, path, headers=headers, **kwargs)
+                    self.assertEqual(response.status_code, 401, (path, value, response.text))
+                    self.assertEqual(response.json(), {"error": "A valid X-User-ID header is required."})
+
+
 class GraphTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_graph_routes_questions_then_generation(self):
-        from graph import create_graph
+        from workflow.graph import create_graph
         client = SimpleNamespace(responses=SimpleNamespace(parse=AsyncMock(side_effect=[
             SimpleNamespace(output_parsed=Clarification(needs_clarification=True, message="Dates?", requirements="")),
             SimpleNamespace(output_parsed=Clarification(needs_clarification=False, message="", requirements="NIFTY, Jan 2026")),
             SimpleNamespace(output_parsed=GeneratedStrategy(summary="Agreed rules", script="source")),
         ])))
-        with patch("graph.AsyncOpenAI", return_value=client):
+        with patch("workflow.graph.AsyncOpenAI", return_value=client):
             graph, _ = create_graph()
         state = {"messages": [{"id": "1", "role": "user", "parts": [{"type": "text", "text": "Short call"}]} ]}
         state["messages"].append({"id": "2", "role": "assistant", "parts": [{"type": "data-script", "data": {"language": "python", "source": "previous source"}}]})
