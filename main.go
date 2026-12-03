@@ -3,9 +3,8 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
-
-	"github.com/gin-gonic/gin"
 
 	"optionsbacktest/controller"
 	"optionsbacktest/database"
@@ -33,16 +32,11 @@ func main() {
 		logger.Error("failed to start backtest worker", "error", err)
 		return
 	}
-
-	router := gin.New()
-	router.Use(gin.Recovery())
-	api := router.Group("/api")
-	api.POST("/backtests", func(ctx *gin.Context) {
-		controller.CreateBacktest(ctx, repo, pool, logger)
-	})
-
-	if err := router.Run(":8080"); err != nil {
-		logger.Error("HTTP server failed", "error", err)
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", controller.NewMCPHandler(repo, pool, 1, logger))
+	logger.Info("MCP server listening", "address", ":8080", "path", "/mcp")
+	if err := http.ListenAndServe(":8080", mux); err != nil {
+		logger.Error("MCP server failed", "error", err)
 		return
 	}
 }

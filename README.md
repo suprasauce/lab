@@ -6,7 +6,7 @@ market-data fetcher. Both use the same PostgreSQL database.
 ## Architecture
 
 ```text
-POST /api/backtests
+MCP submit_backtest(script) via /mcp
         |
 Controller -> Service -> Repository -> PostgreSQL
                   |
@@ -19,9 +19,9 @@ Controller -> Service -> Repository -> PostgreSQL
       Results saved to PostgreSQL
 ```
 
-The Go server exposes only `POST /api/backtests`. A request supplies a script and
-a positive numeric `X-User-ID` for an existing user in `lab.users`. The server
-inserts a PENDING backtest, queues its ID, and returns `202 Accepted` with the ID.
+The Go server exposes one MCP tool, `submit_backtest`, over Streamable HTTP at
+`/mcp`. The tool accepts only a non-empty `script` string. The server inserts a
+PENDING backtest, queues its ID, and returns `{"id":"123"}` without waiting for execution.
 The worker loads and executes the stored script, then saves JSON results and marks
 the record COMPLETED or FAILED. There are no backtest read endpoints in this
 server; results remain available in `lab.backtests`.
@@ -38,9 +38,11 @@ Set `DATABASE_URL` in the OS environment, then run:
 go run .
 ```
 
-The server listens on port 8080. See [the API specification](spec/openapi.yaml)
-for the submission request and response. User identification uses `X-User-ID`;
-authentication is not implemented.
+Connect an MCP client using Streamable HTTP to `http://localhost:8080/mcp`.
+All submitted jobs belong to user ID `1`, which must exist in `lab.users`.
+No user header or authentication is required.
+See [the MCP contract](spec/mcp.md) for tool arguments and responses. The former
+REST submission endpoint has been removed.
 
 ## Strategy execution
 
