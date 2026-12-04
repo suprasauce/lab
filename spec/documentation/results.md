@@ -2,54 +2,55 @@
 
 Topic: `results`. This describes persisted output, not Starlark objects. Scripts
 cannot access a results object or mutate these records. The MCP submission tool
-returns an ID; get_backtest_results(id) returns status and the saved result when
-complete. See [MCP tools](../mcp.md).
+returns an ID; get_backtest_status(id) returns only ID and status. After completion,
+query_backtest_results(id, query) runs jq against the stored JSON and returns
+only the query outputs. See [MCP tools](../mcp.md).
 
 Successful worker output contains one top-level simulations array. Each simulation
 contains positions; each position contains trades:
 
 ```json
 {
-    "simulations":  [
+    "simulations": [
+        {
+            "id": "1",
+            "positions": [
+                {
+                    "tradingsymbol": "NIFTY",
+                    "quantity": 0,
+                    "average_price": 100.00,
+                    "realized_pnl": 20.00,
+                    "unrealized_pnl": 0.00,
+                    "trades": [
                         {
-                            "id":  "1",
-                            "positions":  [
-                                              {
-                                                  "tradingsymbol":  "NIFTY",
-                                                  "quantity":  0,
-                                                  "average_price":  100.00,
-                                                  "realized_pnl":  20.00,
-                                                  "unrealized_pnl":  0.00,
-                                                  "trades":  [
-                                                                 {
-                                                                     "id":  "1/1",
-                                                                     "timestamp":  "2026-01-01T09:30:00+05:30",
-                                                                     "price":  100.00,
-                                                                     "quantity":  1
-                                                                 },
-                                                                 {
-                                                                     "id":  "1/2",
-                                                                     "timestamp":  "2026-01-01T09:31:00+05:30",
-                                                                     "price":  120.00,
-                                                                     "quantity":  -1
-                                                                 }
-                                                             ]
-                                              }
-                                          ],
-                            "pnl_history":  [
-                                                [
-                                                    "2026-01-01T09:31:00+05:30",
-                                                    0.00,
-                                                    10.00
-                                                ],
-                                                [
-                                                    "2026-01-01T09:32:00+05:30",
-                                                    20.00,
-                                                    0.00
-                                                ]
-                                            ]
+                            "id": "1/1",
+                            "timestamp": "2026-01-01T09:30:00+05:30",
+                            "price": 100.00,
+                            "quantity": 1
+                        },
+                        {
+                            "id": "1/2",
+                            "timestamp": "2026-01-01T09:31:00+05:30",
+                            "price": 120.00,
+                            "quantity": -1
                         }
                     ]
+                }
+            ],
+            "pnl_history": [
+                [
+                    "2026-01-01T09:31:00+05:30",
+                    0.00,
+                    10.00
+                ],
+                [
+                    "2026-01-01T09:32:00+05:30",
+                    20.00,
+                    0.00
+                ]
+            ]
+        }
+    ]
 }
 ```
 

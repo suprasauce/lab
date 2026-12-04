@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 	for _, kind := range []models.OptionType{models.Call, models.Put} {
-		for _, scenario := range []string{"closest", "missing", "invalid premium", "database error"} {
+		for _, scenario := range []string{"closest", "missing", "invalid premium", "database error", "tolerance accepted", "tolerance boundary", "tolerance rejected", "zero tolerance"} {
 			t.Run(string(kind)+"/"+scenario, func(t *testing.T) {
 				db, mock, err := sqlmock.New()
 				if err != nil {
@@ -42,7 +43,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 					WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}).AddRow(bar, "1m", 2500000, 2600000, 2300000, 2400000, 0))
 				rows := sqlmock.NewRows([]string{"tradingsymbol", "strike_price", "open"})
 				want, best := "", math.Inf(1)
-				if scenario == "closest" {
+				if scenario == "closest" || strings.HasPrefix(scenario, "tolerance") || scenario == "zero tolerance" {
 					for _, strike := range []float64{24000, 25000, 26000, 27000} {
 						premium, err := BlackScholesPrice(25000, strike, years, 0.2, kind)
 						if err != nil {
@@ -72,7 +73,24 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 				} else {
 					query.WillReturnRows(rows)
 				}
-				got, err := service.GetSymbol(context.Background(), "NIFTY", expiry, optionType, OptionFilter{Type: "delta", Value: 0.2}, at)
+				filter := OptionFilter{Type: "delta", Value: 0.2}
+				switch scenario {
+				case "tolerance accepted":
+					tolerance := best + 0.01
+					filter.Tolerance = &tolerance
+				case "tolerance boundary":
+					tolerance := best
+					filter.Tolerance = &tolerance
+				case "tolerance rejected":
+					tolerance := best / 2
+					filter.Tolerance = &tolerance
+					want = ""
+				case "zero tolerance":
+					tolerance := 0.0
+					filter.Tolerance = &tolerance
+					want = ""
+				}
+				got, err := service.GetSymbol(context.Background(), "NIFTY", expiry, optionType, filter, at)
 				if scenario == "database error" {
 					if !errors.Is(err, failure) {
 						t.Fatalf("error=%v", err)
@@ -91,7 +109,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 func TestDeltaTargetRange(t *testing.T) {
 	for _, target := range []float64{0.09, 1.01, math.NaN(), math.Inf(1)} {
 		service := NewOptionChainService(nil)
-		if _, err := service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}); err == nil {
+		if _, err := service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}, nil); err == nil {
 			t.Fatalf("expected invalid target error for %v", target)
 		}
 	}
@@ -105,7 +123,7 @@ func TestDeltaTargetRange(t *testing.T) {
 			failure := errors.New("lookup reached")
 			mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnError(failure)
 			service := NewOptionChainService(repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))))
-			_, err = service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{})
+			_, err = service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}, nil)
 			if !errors.Is(err, failure) {
 				t.Fatalf("valid boundary rejected: %v", err)
 			}

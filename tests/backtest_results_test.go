@@ -1,118 +1,180 @@
 package tests
 
 import (
-	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"reflect"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"optionsbacktest/repository"
+	"optionsbacktest/service"
 )
 
-func TestGetBacktestResultsStatuses(t *testing.T) {
+func TestGetBacktestStatus(t *testing.T) {
+	for _, status := range []string{"PENDING", "COMPLETED", "FAILED"} {
+		t.Run(status, func(t *testing.T) {
+			ctx, session, mock, _, _ := setupMCP(t)
+			mock.ExpectQuery(repository.QueryGetBacktestStatus).WithArgs(int64(123), int64(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "status"}).AddRow(123, status))
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_status", Arguments: map[string]any{"id": "123"}})
+			if err != nil || result.IsError {
+				t.Fatalf("%v, %+v", err, result)
+			}
+			output := result.StructuredContent.(map[string]any)
+			if len(output) != 2 || output["id"] != "123" || output["status"] != status {
+				t.Fatalf("unexpected status: %v", output)
+			}
+		})
+	}
+}
+
+func TestBacktestToolsInvalidArguments(t *testing.T) {
+	for _, name := range []string{"get_backtest_status", "query_backtest_results"} {
+		for _, args := range []map[string]any{{}, {"id": "0"}, {"id": "-1"}, {"id": 123}, {"id": "9223372036854775808"}, {"id": "123", "user_id": 1}} {
+			t.Run(name, func(t *testing.T) {
+				ctx, session, _, _, _ := setupMCP(t)
+				result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+				if err == nil && !result.IsError {
+					t.Fatal("invalid args accepted")
+				}
+			})
+		}
+	}
+	for _, query := range []any{"", "  ", 123} {
+		t.Run("invalid query", func(t *testing.T) {
+			ctx, session, _, _, _ := setupMCP(t)
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "query_backtest_results", Arguments: map[string]any{"id": "123", "query": query}})
+			if err == nil && !result.IsError {
+				t.Fatal("invalid query accepted")
+			}
+		})
+	}
+}
+
+func TestQueryBacktestResults(t *testing.T) {
+	stored := `{"simulations":[{"id":"1","pnl_history":[["a",0,10],["b",0,-20],["c",5,0]],"positions":[]}]}`
 	for _, tt := range []struct {
-		name, status string
-		stored       any
-		want         string
+		name, query, want, status string
+		stored                    any
+		dbErr                     error
+		wantErr                   string
 	}{
-		{"pending", "PENDING", nil, `{"id":"123","status":"PENDING"}`},
-		{"simulation history preserved", "COMPLETED", `{"simulations":[{"id":"1","pnl_history":[["2026-01-01T09:32:00+05:30",20.00,-5.00]],"positions":[{"realized_pnl":20.00,"unrealized_pnl":-5.00,"trades":[]}]}]}`, `{"id":"123","status":"COMPLETED","results":{"simulations":[{"id":"1","pnl_history":[["2026-01-01T09:32:00+05:30",20.00,-5.00]],"positions":[{"realized_pnl":20.00,"unrealized_pnl":-5.00,"trades":[]}]}]}}`},
-		{"grouped simulations", "COMPLETED", `{"simulations":[{"id":"1","positions":[{"realized_pnl":20.00,"unrealized_pnl":0.00,"pnl_history":[["2026-01-01T09:32:00+05:30",20.00,0.00]],"trades":[{"id":"1/1","quantity":1,"price":100.00}]}]},{"id":"2","positions":[]}]}`, `{"id":"123","status":"COMPLETED","results":{"simulations":[{"id":"1","positions":[{"realized_pnl":20.00,"unrealized_pnl":0.00,"pnl_history":[["2026-01-01T09:32:00+05:30",20.00,0.00]],"trades":[{"id":"1/1","quantity":1,"price":100.00}]}]},{"id":"2","positions":[]}]}}`},
-		{"completed", "COMPLETED", `{"positions":[{"realized_pnl":123.45,"unrealized_pnl":-12.34,"trades":[{"quantity":-1,"price":150.50}]}]}`, `{"id":"123","status":"COMPLETED","results":{"positions":[{"realized_pnl":123.45,"unrealized_pnl":-12.34,"trades":[{"quantity":-1,"price":150.50}]}]}}`},
-		{"empty results", "COMPLETED", `{"positions":[]}`, `{"id":"123","status":"COMPLETED","results":{"positions":[]}}`},
-		{"history arrays preserved", "COMPLETED", `{"positions":[{"realized_pnl":20.00,"unrealized_pnl":-5.00,"pnl_history":[["2026-01-01T09:31:00+05:30",0.00,10.00],["2026-01-01T09:32:00+05:30",20.00,-5.00]],"trades":[]}]}`, `{"id":"123","status":"COMPLETED","results":{"positions":[{"realized_pnl":20.00,"unrealized_pnl":-5.00,"pnl_history":[["2026-01-01T09:31:00+05:30",0.00,10.00],["2026-01-01T09:32:00+05:30",20.00,-5.00]],"trades":[]}]}}`},
-		{"legacy results preserved", "COMPLETED", `{"summary":{"total_pnl":1.23},"positions":[],"trades":[]}`, `{"id":"123","status":"COMPLETED","results":{"summary":{"total_pnl":1.23},"positions":[],"trades":[]}}`},
-		{"failed", "FAILED", `{"error":"Missing option chain data"}`, `{"id":"123","status":"FAILED","error":"Missing option chain data"}`},
+		{name: "projection", query: `.simulations[] | {id, count: (.positions|length)}`, want: `[{"id":"1","count":0}]`},
+		{name: "drawdown reduction", query: `.simulations[] | reduce .pnl_history[] as $p ({peak:0, drawdown:0}; ($p[1]+$p[2]) as $v | .peak = ([.peak,$v]|max) | .drawdown = ([.drawdown, (.peak-$v)]|max)) | .drawdown`, want: `[30]`},
+		{name: "multiple outputs", query: `.simulations[].pnl_history[][2]`, want: `[10,-20,0]`},
+		{name: "no outputs", query: `empty`, want: `[]`},
+		{name: "null output", query: `null`, want: `[null]`},
+		{name: "legacy", query: `.error`, stored: `{"error":"saved failure"}`, want: `["saved failure"]`},
+		{name: "pending", query: `.`, status: "PENDING", wantErr: "require COMPLETED"},
+		{name: "failed", query: `.`, status: "FAILED", wantErr: "require COMPLETED"},
+		{name: "missing results", query: `.`, stored: "null", wantErr: "missing or invalid"},
+		{name: "missing backtest", query: `.`, dbErr: sql.ErrNoRows, wantErr: "backtest not found"},
+		{name: "database error", query: `.`, dbErr: errors.New("private database detail"), wantErr: "failed to retrieve backtest results"},
+		{name: "runtime error", query: `error("bad query")`, wantErr: "bad query"},
+		{name: "output count", query: `range(1001)`, wantErr: "exceeds limits"},
+		{name: "output bytes", query: `"x" * 65536`, wantErr: "exceeds limits"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, session, mock, _, _ := setupMCP(t)
-			// The query must use the configured user's ID (2 in this isolated fixture).
-			mock.ExpectQuery(repository.QueryGetBacktestResults).WithArgs(int64(123), int64(2)).
-				WillReturnRows(sqlmock.NewRows([]string{"id", "status", "results"}).AddRow(int64(123), tt.status, tt.stored)).RowsWillBeClosed()
-			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_results", Arguments: map[string]any{"id": "123"}})
+			exp := mock.ExpectQuery(repository.QueryGetBacktestResults).WithArgs(int64(123), int64(2))
+			if tt.dbErr != nil {
+				exp.WillReturnError(tt.dbErr)
+			} else {
+				status := tt.status
+				if status == "" {
+					status = "COMPLETED"
+				}
+				data := tt.stored
+				if data == nil {
+					data = stored
+				}
+				exp.WillReturnRows(sqlmock.NewRows([]string{"id", "status", "results"}).AddRow(123, status, data))
+			}
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "query_backtest_results", Arguments: map[string]any{"id": "123", "query": tt.query}})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tt.wantErr != "" {
+				if !result.IsError || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, tt.wantErr) {
+					t.Fatalf("expected %s: %+v", tt.wantErr, result)
+				}
+				if strings.Contains(result.Content[0].(*mcp.TextContent).Text, "private database detail") {
+					t.Fatal("database detail leaked")
+				}
+				return
 			}
 			if result.IsError {
-				t.Fatalf("unexpected tool error: %+v", result)
+				t.Fatalf("unexpected error %+v", result)
 			}
-			got, err := json.Marshal(result.StructuredContent)
-			if err != nil {
+			got, _ := json.Marshal(result.StructuredContent.(map[string]any)["results"])
+			var want any
+			if err := json.Unmarshal([]byte(tt.want), &want); err != nil {
 				t.Fatal(err)
 			}
-			decode := func(raw []byte) any {
-				t.Helper()
-				var value any
-				decoder := json.NewDecoder(bytes.NewReader(raw))
-				decoder.UseNumber()
-				if err := decoder.Decode(&value); err != nil {
-					t.Fatal(err)
-				}
-				return value
-			}
-			if !reflect.DeepEqual(decode(got), decode([]byte(tt.want))) {
-				t.Fatalf("got %s, want %s", got, tt.want)
+			normalized, _ := json.Marshal(want)
+			if string(got) != string(normalized) {
+				t.Fatalf("got %s want %s", got, normalized)
 			}
 		})
 	}
 }
 
-func TestGetBacktestResultsRejectsInvalidIDs(t *testing.T) {
-	for name, arguments := range map[string]map[string]any{
-		"missing": {}, "empty": {"id": ""}, "zero": {"id": "0"},
-		"negative": {"id": "-1"}, "text": {"id": "bt_123"},
-		"overflow": {"id": "9223372036854775808"}, "number": {"id": 123},
-		"extra argument": {"id": "123", "user_id": 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ctx, session, _, _, _ := setupMCP(t)
-			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_results", Arguments: arguments})
-			if err == nil && !result.IsError {
-				t.Fatalf("invalid arguments accepted: %v", arguments)
-			}
-		})
+func TestQueryBacktestInvalidJQ(t *testing.T) {
+	for _, query := range []string{".[", "unknown_function"} {
+		ctx, session, _, _, _ := setupMCP(t)
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "query_backtest_results", Arguments: map[string]any{"id": "123", "query": query}})
+		if err != nil || !result.IsError {
+			t.Fatalf("%v %+v", err, result)
+		}
 	}
 }
 
-func TestGetBacktestResultsFailures(t *testing.T) {
-	for _, tt := range []struct {
-		name, status string
-		stored       any
-		dbError      error
-		want         string
-	}{
-		{name: "missing or another user", dbError: sql.ErrNoRows, want: "backtest not found"},
-		{name: "database error", dbError: errors.New("private database detail"), want: "failed to retrieve backtest results"},
-		{name: "completed without results", status: "COMPLETED", want: "failed to retrieve backtest results"},
-		{name: "completed null results", status: "COMPLETED", stored: "null", want: "failed to retrieve backtest results"},
-		{name: "failure without error", status: "FAILED", stored: "{}", want: "failed to retrieve backtest results"},
-		{name: "unexpected status", status: "UNKNOWN", want: "failed to retrieve backtest results"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx, session, mock, _, _ := setupMCP(t)
-			expect := mock.ExpectQuery(repository.QueryGetBacktestResults).WithArgs(int64(123), int64(2))
-			if tt.dbError != nil {
-				expect.WillReturnError(tt.dbError)
-			} else {
-				expect.WillReturnRows(sqlmock.NewRows([]string{"id", "status", "results"}).AddRow(int64(123), tt.status, tt.stored))
-			}
-			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_results", Arguments: map[string]any{"id": "123"}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !result.IsError || len(result.Content) != 1 {
-				t.Fatalf("expected tool error: %+v", result)
-			}
-			message := result.Content[0].(*mcp.TextContent).Text
-			if message != tt.want || strings.Contains(message, "private database detail") {
-				t.Fatalf("unexpected error: %s", message)
-			}
-		})
+func TestGetBacktestStatusFailures(t *testing.T) {
+	for _, dbErr := range []error{sql.ErrNoRows, errors.New("private database detail")} {
+		ctx, session, mock, _, _ := setupMCP(t)
+		mock.ExpectQuery(repository.QueryGetBacktestStatus).WithArgs(int64(123), int64(2)).WillReturnError(dbErr)
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_status", Arguments: map[string]any{"id": "123"}})
+		if err != nil || !result.IsError {
+			t.Fatalf("%v %+v", err, result)
+		}
+		message := result.Content[0].(*mcp.TextContent).Text
+		if strings.Contains(message, "private database detail") {
+			t.Fatal("database detail leaked")
+		}
+	}
+}
+
+func TestRemovedResultsTool(t *testing.T) {
+	ctx, session, _, _, _ := setupMCP(t)
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_results", Arguments: map[string]any{"id": "123"}})
+	if err == nil && !result.IsError {
+		t.Fatal("removed tool accessible")
+	}
+}
+
+func TestQueryBacktestCancellation(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := repository.NewRepository(db, slog.Default())
+	mock.ExpectQuery(repository.QueryGetBacktestResults).WithArgs(int64(123), int64(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "status", "results"}).AddRow(123, "COMPLETED", `{}`))
+	// Cancellation after SQL returns interrupts jq even when it emits no values.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	timer := time.AfterFunc(20*time.Millisecond, cancel)
+	defer timer.Stop()
+	_, err = service.QueryBacktestResults(ctx, repo, 123, 2, `def spin: spin; spin`)
+	if err == nil {
+		t.Fatal("expected cancellation")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

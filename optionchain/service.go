@@ -10,8 +10,9 @@ import (
 
 // OptionFilter describes a delta, offset, or price selection target.
 type OptionFilter struct {
-	Type  string
-	Value float64
+	Type      string
+	Value     float64
+	Tolerance *float64
 }
 
 // OptionChainService selects contracts without retaining backtest state.
@@ -33,12 +34,20 @@ func (s *OptionChainService) GetSymbol(
 	filter OptionFilter,
 	at time.Time,
 ) (string, error) {
+	if filter.Tolerance != nil {
+		if filter.Type != "delta" {
+			return "", fmt.Errorf("tolerance is only supported for delta filters")
+		}
+		if !finite(*filter.Tolerance) || *filter.Tolerance < 0 {
+			return "", fmt.Errorf("tolerance must be finite and nonnegative")
+		}
+	}
 	if err := s.repo.EnsureOptionChain(ctx, underlying, expiry); err != nil {
 		return "", fmt.Errorf("ensure option chain: %w", err)
 	}
 	switch filter.Type {
 	case "delta":
-		return s.getSymbolByDelta(ctx, underlying, expiry, optionType, filter.Value, at)
+		return s.getSymbolByDelta(ctx, underlying, expiry, optionType, filter.Value, at, filter.Tolerance)
 	case "offset":
 		return s.getSymbolByOffset(ctx, underlying, expiry, optionType, filter.Value, at)
 	case "price":

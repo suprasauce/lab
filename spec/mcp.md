@@ -34,66 +34,65 @@ database details are logged server-side. Script errors are recorded by the worke
 No authentication or user-ID header is required; user ID `1` must exist in the
 database. Result lookup is scoped to the same configured user as submission.
 
-## get_backtest_results
+## get_backtest_status
 
-Read a saved backtest's status and results without executing it again.
-Required `id: str` is a positive signed-64-bit database ID returned by
-submit_backtest. No default or other arguments.
+Read only the saved backtest ID and status. Required `id: str` is a positive
+signed-64-bit database ID. No other arguments or defaults.
 
 ```json
 {"id":"123"}
 ```
 
-Successful responses are MCP structured content (also returned as JSON text):
+Output contains exactly these two fields:
 
 ```json
-{"id":"123","status":"PENDING"}
+{"id":"123","status":"COMPLETED"}
 ```
 
-PENDING covers both queued and executing jobs; call again later. No RUNNING state.
+Status is PENDING (queued or executing), COMPLETED, or FAILED. Poll again later
+while PENDING; there is no callback, RUNNING state, or automatic result delivery.
+This tool never returns results, script, or execution errors and does not load
+the results JSON from PostgreSQL.
+
+## query_backtest_results
+
+Execute a jq expression against the stored JSON of a COMPLETED backtest.
+Required arguments: `id: str` (positive signed-64-bit ID) and `query: str`
+(non-whitespace jq expression). No defaults or other arguments.
 
 ```json
-{"id":"123","status":"COMPLETED","results":{"simulations":[{"id":"1","positions":[]}]}}
+{"id":"123","query":".simulations[] | {id, position_count: (.positions | length)}"}
 ```
-
-COMPLETED returns the stored results unchanged, including older result formats.
-It does not recalculate trades, P&L, or regenerate results.
-
-For new backtests, results contains only a simulations array, with no summary or
-top-level positions/trades. Each simulation has id, positions, and an aggregate pnl_history array of
-three-element points. Positions contain final realized_pnl/unrealized_pnl and
-their own trades arrays, with no per-position history. Simulation IDs are not
-repeated on positions or trades. History format:
 
 ```json
-{
-  "pnl_history": [
-    ["2026-01-01T09:31:00+05:30", 0.00, 10.00],
-    ["2026-01-01T09:32:00+05:30", 20.00, -5.00]
-  ]
-}
+{"results":[{"id":"1","position_count":2}]}
 ```
 
-The order is [timestamp, realized_pnl, unrealized_pnl]. Timestamps are RFC3339 IST;
-P&L values are rupee numbers. Empty history is []. Points sum realized and unrealized P&L across all positions once per advance, before
-the strategy callback, including the final 15:30 advance. They are not intrabar
-ticks or points created per trade. Missing completed candles retain the previous
-unrealized mark. Final position P&L fields remain separate. Advances before any trades record zeros; closed positions still contribute realized P&L.
-Read get_documentation(topic="results") for the complete result contract. Older
-records may omit this field; the tool does not backfill their histories.
+The query root is the saved results object, without an id/status wrapper.
+`results` is always an array of all values emitted by jq: an expression that
+emits an array produces one nested array; `empty` returns `{"results":[]}`;
+`null` returns `{"results":[null]}`. Projections, filtering, arithmetic, sorting,
+and reductions are supported by the embedded gojq library. Financial calculations
+and their interpretation belong to the client; the server adds no financial rules.
 
-```json
-{"id":"123","status":"FAILED","error":"Execution failure details"}
-```
+Queries do not change stored results. Older JSON formats remain unchanged.
+Read get_documentation(topic="results") for the current simulation/position/trade
+structure and history semantics. Request only necessary fields or aggregates.
 
-FAILED is a successful retrieval with the stored execution error, not a pending
-job or MCP tool failure. Results are included only for COMPLETED; error only for
-FAILED. A completed record missing results is a retrieval error, not PENDING.
+The query operation has a five-second context timeout and limits output to 1000
+emitted values and 64 KiB of encoded JSON array data. Exceeding a limit returns an
+error, never partial results. These limits do not bound intermediate allocations:
+the full stored JSON is loaded and decoded in server memory. No filesystem module
+loader, environment loader, external inputs, or custom I/O functions are configured.
 
-Invalid arguments are rejected. Unknown IDs and records belonging to another
-user return a "backtest not found" tool error. Database or inconsistent-record
-failures return a generic tool error and are logged server-side. Only id, status,
-and the applicable results/error field are returned; script is not included.
+Invalid jq, runtime errors, cancellation, missing results, and non-COMPLETED status
+return tool errors. Both lookup tools enforce the configured user scope; unknown
+or another user's IDs return "backtest not found". Database errors return generic
+tool errors. FAILED execution details are not exposed by these tools.
+
+After submit_backtest, poll get_backtest_status until COMPLETED or FAILED.
+After COMPLETED, call query_backtest_results for the requested data; never
+resubmit a script merely to check progress.
 
 ## get_documentation
 

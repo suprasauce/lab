@@ -2,6 +2,7 @@ package scripting
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"go.starlark.net/starlark"
@@ -15,6 +16,9 @@ type filterValue struct {
 }
 
 func (f *filterValue) String() string {
+	if f.Tolerance != nil {
+		return fmt.Sprintf("filter(type=%q, value=%g, tolerance=%g)", f.OptionFilter.Type, f.Value, *f.Tolerance)
+	}
 	return fmt.Sprintf("filter(type=%q, value=%g)", f.OptionFilter.Type, f.Value)
 }
 func (*filterValue) Type() string          { return "filter" }
@@ -25,7 +29,8 @@ func (*filterValue) Hash() (uint32, error) { return 0, fmt.Errorf("filters are u
 func newFilter(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var filter optionchain.OptionFilter
 	var value starlark.Value
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &filter.Type, "value", &value); err != nil {
+	var tolerance starlark.Value
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &filter.Type, "value", &value, "tolerance?", &tolerance); err != nil {
 		return nil, err
 	}
 	var ok bool
@@ -37,6 +42,16 @@ func newFilter(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwa
 	case "delta", "offset", "price":
 	default:
 		return nil, fmt.Errorf("invalid filter type %q: expected delta, offset, or price", filter.Type)
+	}
+	if tolerance != nil {
+		if filter.Type != "delta" {
+			return nil, fmt.Errorf("tolerance is only supported for delta filters")
+		}
+		number, ok := starlark.AsFloat(tolerance)
+		if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 {
+			return nil, fmt.Errorf("tolerance must be a finite nonnegative number")
+		}
+		filter.Tolerance = &number
 	}
 	return &filterValue{OptionFilter: filter}, nil
 }

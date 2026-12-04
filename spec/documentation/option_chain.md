@@ -62,16 +62,20 @@ Zero on expiry, negative after expiry. Can be called in run or callback; invalid
 date/type/arguments raise errors. Example: `expiry.get_dte("2026-01-01")` on an
 expiry dated 2026-01-29 returns 28. Expiry values are unhashable (not dict keys).
 
-## filter(type, value) -> filter
+## filter(type, value, tolerance=omitted) -> filter
 
 Global immutable selection request; available during loading, run, or callback.
 Required `type: str` (exactly "offset", "delta", or "price") and `value: int|float`;
-no defaults. No DB access. Wrong arguments, unsupported type, or nonnumeric value
-raise errors. Range/whole-number checks happen during selection, not construction.
+no defaults for these required parameters. Optional `tolerance: int|float` applies
+only to delta filters, must be finite and nonnegative, and has no distance limit
+when omitted. Explicit None is invalid. Zero requires an exact computed delta
+match. Wrong arguments, unsupported type, nonnumeric value, or invalid tolerance
+raise errors. Target range/whole-number checks happen during selection, not construction.
+Construction performs no DB access. Tolerance is validated during construction.
 The result has no exposed attributes and is unhashable.
 
 ```python
-selection = filter(type="delta", value=0.20)
+selection = filter(type="delta", value=0.20, tolerance=0.05)
 ```
 
 ## ctx.option_chain(underlying, expiry, option_type, filter) -> str or None
@@ -119,7 +123,11 @@ Black–Scholes delta from premium-implied volatility, fixed annual rate 6%,
 dividend yield 0, 365-day year, expiry at 15:30 IST. Supported IV range is
 1e-8 through 5.0; candidates with invalid premiums or failed calculations are skipped.
 
-Chooses closest absolute delta, not an exact match or minimum-quality threshold.
+Chooses the closest absolute delta. If tolerance is supplied, returns a symbol
+only when `abs(abs(candidate_delta) - target) <= tolerance`; otherwise returns
+None. For target 0.20 and tolerance 0.05, accepted absolute deltas are 0.15
+through 0.25 (inclusive). With tolerance omitted there is no maximum distance
+from the target, so sparse data can select a contract far from the requested delta.
 Equal differences retain the first candidate: strike ascending, then contract ID.
 None for missing current underlying, time at/after expiry 15:30, no candidates,
 or all candidates invalid. Invalid target and repository errors raise errors.

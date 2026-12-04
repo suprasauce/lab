@@ -77,3 +77,41 @@ func TestOptionChainOffsetReturnsSymbol(t *testing.T) {
 		t.Fatal("offset selection must read the stored trading symbol")
 	}
 }
+
+func TestFilterDeltaTolerance(t *testing.T) {
+	for _, tt := range []struct {
+		expression string
+		want       *float64
+	}{
+		{`filter("delta", 0.20)`, nil},
+		{`filter("delta", 0.20, tolerance=0.05)`, floatPointer(0.05)},
+		{`filter("delta", 0.20, tolerance=0)`, floatPointer(0)},
+	} {
+		value, err := starlark.Eval(&starlark.Thread{Name: "test"}, "test.star", tt.expression, scriptBuiltins())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := value.(*filterValue).Tolerance
+		if (got == nil) != (tt.want == nil) || got != nil && *got != *tt.want {
+			t.Fatalf("lost tolerance: %v", value)
+		}
+		if got != nil && !strings.Contains(value.String(), "tolerance=") {
+			t.Fatal("missing tolerance in representation")
+		}
+	}
+	for _, expression := range []string{
+		`filter("delta", 0.20, tolerance=-0.01)`,
+		`filter("delta", 0.20, tolerance="0.05")`,
+		`filter("delta", 0.20, tolerance=None)`,
+		`filter("delta", 0.20, tolerance=float("nan"))`,
+		`filter("delta", 0.20, tolerance=float("inf"))`,
+		`filter("offset", 2, tolerance=0.05)`,
+		`filter("price", 100, tolerance=0.05)`,
+	} {
+		if _, err := starlark.Eval(&starlark.Thread{Name: "test"}, "test.star", expression, scriptBuiltins()); err == nil {
+			t.Fatalf("accepted %s", expression)
+		}
+	}
+}
+
+func floatPointer(value float64) *float64 { return &value }

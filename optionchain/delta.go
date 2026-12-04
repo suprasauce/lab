@@ -13,7 +13,7 @@ import (
 
 var marketLocation = time.FixedZone("Asia/Kolkata", 5*60*60+30*60)
 
-func (s *OptionChainService) getSymbolByDelta(ctx context.Context, underlying string, expiry time.Time, optionType string, target float64, at time.Time) (string, error) {
+func (s *OptionChainService) getSymbolByDelta(ctx context.Context, underlying string, expiry time.Time, optionType string, target float64, at time.Time, tolerance *float64) (string, error) {
 	if !finite(target) || target < 0.10 || target > 1 {
 		return "", fmt.Errorf("target delta must be between 0.10 and 1 inclusive")
 	}
@@ -59,6 +59,9 @@ func (s *OptionChainService) getSymbolByDelta(ctx context.Context, underlying st
 		if difference < closest {
 			symbol, closest = candidate.TradingSymbol, difference
 		}
+	}
+	if tolerance != nil && closest > *tolerance {
+		return "", nil
 	}
 	return symbol, nil
 }
