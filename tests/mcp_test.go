@@ -52,14 +52,21 @@ func setupMCP(t *testing.T) (context.Context, *mcp.ClientSession, sqlmock.Sqlmoc
 	return ctx, session, mock, pool, server
 }
 
-func TestMCPListsOnlySubmitBacktest(t *testing.T) {
+func TestMCPListsTools(t *testing.T) {
 	ctx, session, _, _, _ := setupMCP(t)
 	result, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Tools) != 1 || result.Tools[0].Name != "submit_backtest" {
+	if len(result.Tools) != 2 {
 		t.Fatalf("unexpected tools: %+v", result.Tools)
+	}
+	names := map[string]bool{}
+	for _, tool := range result.Tools {
+		names[tool.Name] = true
+	}
+	if !names["submit_backtest"] || !names["get_documentation"] {
+		t.Fatalf("unexpected tools: %v", names)
 	}
 }
 

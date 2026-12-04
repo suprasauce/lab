@@ -14,6 +14,7 @@ import (
 func NewMCPHandler(repo *repository.Repository, pool *worker.WorkerPool, userID int64, logger *slog.Logger) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "lab", Version: "0.1.0"}, nil)
 	registerSubmitBacktest(server, repo, pool, userID, logger)
+	registerGetDocumentation(server)
 
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server

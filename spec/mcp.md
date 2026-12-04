@@ -33,6 +33,24 @@ database details are logged server-side. Script errors are recorded by the worke
 There are no status or result retrieval tools yet. No authentication or user-ID
 header is required; user ID `1` must exist in the database.
 
-Only submit_backtest is currently registered. A documentation tool is not yet implemented.
+## get_documentation
+
+Read one chapter of Lab's strategy programming guide before creating or modifying
+a script. Start with overview, then retrieve the relevant reference chapters.
+
+Optional `topic: str` defaults to `"overview"` when omitted. Topic names are
+case-sensitive: overview, language, lifecycle, market_data, trading, option_chain,
+results, examples. No other arguments are accepted.
+
+```json
+{"topic":"trading"}
+```
+
+Returns one MCP text content item containing the requested Markdown chapter, not
+the whole guide or a JSON wrapper. Invalid topics return an error listing valid
+topics; invalid argument types and extra arguments are rejected.
+Documents are embedded in the Go executable,
+so documentation changes require rebuilding/restarting the server. This tool
+does not access the database, execute scripts, or submit jobs.
 
 See [the programming guide](documentation/overview.md) for strategy authoring and [results](documentation/results.md) for persisted output.

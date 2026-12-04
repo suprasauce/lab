@@ -19,8 +19,10 @@ Controller -> Service -> Repository -> PostgreSQL
       Results saved to PostgreSQL
 ```
 
-The Go server exposes one MCP tool, `submit_backtest`, over Streamable HTTP at
-`/mcp`. The tool accepts only a non-empty `script` string. The server inserts a
+The Go server exposes `get_documentation` and `submit_backtest` over Streamable
+HTTP at `/mcp`. Use `get_documentation(topic)` to read one embedded guide chapter;
+omitting the topic returns the overview. `submit_backtest` accepts only a non-empty
+`script` string. The server inserts a
 PENDING backtest, queues its ID, and returns `{"id":"123"}` without waiting for execution.
 The worker loads and executes the stored script, then saves JSON results and marks
 the record COMPLETED or FAILED. There are no backtest read endpoints in this
