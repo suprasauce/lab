@@ -12,13 +12,14 @@ import (
 	"optionsbacktest/repository"
 )
 
-// Execution contains trades and position history for one simulation.
+// Execution contains positions, trades, and aggregate P&L history for one simulation.
 type Execution struct {
 	ID            string
 	Time          time.Time
 	tradeSequence int
 	instruments   map[string]*instrument
 	Positions     []*models.Position
+	PnLHistory    []models.PnLPoint
 	ChartService  *chart.ChartService
 	ctx           context.Context
 	repo          *repository.Repository
@@ -113,6 +114,7 @@ func (e *Execution) GetPositions(tradingSymbol string) []*models.Position {
 // advance marks the candle that just finished, then exposes current-minute OHLC.
 func (e *Execution) advance(at time.Time) error {
 	e.Time = at
+	point := models.PnLPoint{Timestamp: at}
 	for _, position := range e.Positions {
 		completed := position.Candle
 		position.Candle = nil
@@ -132,12 +134,10 @@ func (e *Execution) advance(at time.Time) error {
 				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 			}
 		}
-		position.PnLHistory = append(position.PnLHistory, models.PnLPoint{
-			Timestamp:     at,
-			RealizedPnL:   position.RealizedPnL,
-			UnrealizedPnL: position.UnrealizedPnL,
-		})
+		point.RealizedPnL += position.RealizedPnL
+		point.UnrealizedPnL += position.UnrealizedPnL
 	}
+	e.PnLHistory = append(e.PnLHistory, point)
 	return nil
 }
 

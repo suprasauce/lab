@@ -25,7 +25,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 	result := backtestResult()
 	result.Executions[0].Positions[0].UnrealizedPnL = -12345
 	// History uses the same rupee precision as the final scalar values.
-	result.Executions[0].Positions[0].PnLHistory = []models.PnLPoint{{
+	result.Executions[0].PnLHistory = []models.PnLPoint{{
 		Timestamp:   result.Executions[0].Positions[0].Trades[0].Timestamp,
 		RealizedPnL: 352125, UnrealizedPnL: -12345,
 	}}
@@ -34,8 +34,11 @@ func TestMarshalBacktestResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output struct {
-		Positions []map[string]any `json:"positions"`
-		Trades    []map[string]any `json:"trades"`
+		Simulations []struct {
+			ID        string           `json:"id"`
+			History   json.RawMessage  `json:"pnl_history"`
+			Positions []map[string]any `json:"positions"`
+		} `json:"simulations"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.UseNumber()
@@ -43,20 +46,38 @@ func TestMarshalBacktestResult(t *testing.T) {
 	if err := decoder.Decode(&output); err != nil {
 		t.Fatal(err)
 	}
-	if len(output.Trades) != 3 || len(output.Positions) != 1 {
+	if len(output.Simulations) != 1 || output.Simulations[0].ID != "1" || len(output.Simulations[0].Positions) != 1 {
 		t.Fatalf("incorrect result: %s", payload)
 	}
-	position := output.Positions[0]
-	if len(position) != 7 || position["simulation_id"] != "1" || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
+	position := output.Simulations[0].Positions[0]
+	if len(position) != 6 || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
 		t.Fatalf("incorrect position: %v", position)
 	}
-	first := output.Trades[0]
-	if len(first) != 6 || first["id"] != "1/1" || first["simulation_id"] != "1" || first["tradingsymbol"] != "NIFTY-20260127-25000-CE" || first["timestamp"] != "2026-01-01T09:15:00+05:30" || first["price"] != json.Number("127.05") || first["quantity"] != json.Number("-1") {
+	if _, exists := position["simulation_id"]; exists {
+		t.Fatal("positions should use their parent simulation's ID")
+	}
+	trades := position["trades"].([]any)
+	if len(trades) != 3 {
+		t.Fatalf("incorrect nested trades: %v", trades)
+	}
+	for i, value := range trades {
+		if value.(map[string]any)["id"] != result.Executions[0].Positions[0].Trades[i].ID {
+			t.Fatal("trade execution order changed")
+		}
+	}
+	first := trades[0].(map[string]any)
+	if len(first) != 4 || first["id"] != "1/1" || first["timestamp"] != "2026-01-01T09:15:00+05:30" || first["price"] != json.Number("127.05") || first["quantity"] != json.Number("-1") {
 		t.Fatalf("incorrect fill: %v", first)
+	}
+	if _, exists := first["simulation_id"]; exists {
+		t.Fatal("nested trades should use their parent simulation's ID")
+	}
+	if _, exists := first["tradingsymbol"]; exists {
+		t.Fatal("nested trades should use their parent position's trading symbol")
 	}
 }
 
-func TestMarshalPositionPnLHistory(t *testing.T) {
+func TestMarshalSimulationPnLHistory(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		history []models.PnLPoint
@@ -75,26 +96,26 @@ func TestMarshalPositionPnLHistory(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			result := backtestResult()
-			position := result.Executions[0].Positions[0]
-			position.PnLHistory = tt.history
+			simulation := result.Executions[0]
+			simulation.PnLHistory = tt.history
 			before := append([]models.PnLPoint(nil), tt.history...)
 			payload, err := MarshalBacktestResult(result)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var output struct {
-				Positions []struct {
+				Simulations []struct {
 					History json.RawMessage `json:"pnl_history"`
-				} `json:"positions"`
+				} `json:"simulations"`
 			}
 			if err := json.Unmarshal(payload, &output); err != nil {
 				t.Fatal(err)
 			}
-			if string(output.Positions[0].History) != tt.want {
-				t.Fatalf("history=%s; want=%s", output.Positions[0].History, tt.want)
+			if string(output.Simulations[0].History) != tt.want {
+				t.Fatalf("history=%s; want=%s", output.Simulations[0].History, tt.want)
 			}
 			for i, point := range before {
-				if point != position.PnLHistory[i] {
+				if point != simulation.PnLHistory[i] {
 					t.Fatal("serialization mutated engine history")
 				}
 			}
@@ -107,7 +128,7 @@ func TestMarshalBacktestResultEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(payload) != `{"positions":[],"trades":[]}` {
+	if string(payload) != `{"simulations":[]}` {
 		t.Fatalf("unexpected empty result: %s", payload)
 	}
 }
@@ -122,6 +143,10 @@ func TestMarshalBacktestResultRejectsNil(t *testing.T) {
 
 func TestResultsPreserveSeparateSimulations(t *testing.T) {
 	result := backtestResult()
+	result.Executions[0].Positions = append(result.Executions[0].Positions, &models.Position{
+		SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-PE",
+		Trades: []models.Trade{{ID: "1/4", SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-PE", Quantity: -1, Price: 500}},
+	})
 	// A second simulation may use the same symbol and local order sequence.
 	result.Executions = append(result.Executions, &engine.Execution{ID: "2", Positions: []*models.Position{
 		{SimulationID: "2", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 0, RealizedPnL: -10000, Trades: []models.Trade{
@@ -133,15 +158,48 @@ func TestResultsPreserveSeparateSimulations(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output struct {
-		Positions []struct {
-			SimulationID string `json:"simulation_id"`
-		} `json:"positions"`
-		Trades []backtestTrade `json:"trades"`
+		Simulations []backtestSimulation `json:"simulations"`
 	}
 	if err := json.Unmarshal(payload, &output); err != nil {
 		t.Fatal(err)
 	}
-	if len(output.Trades) != 4 || len(output.Positions) != 2 || output.Positions[1].SimulationID != "2" {
+	if len(output.Simulations) != 2 || output.Simulations[0].ID != "1" || output.Simulations[1].ID != "2" {
+		t.Fatalf("incorrect simulations: %s", payload)
+	}
+	first, second := output.Simulations[0].Positions, output.Simulations[1].Positions
+	if len(first) != 2 || len(second) != 1 || len(first[0].Trades) != 3 || len(first[1].Trades) != 1 || first[1].Trades[0].ID != "1/4" || len(second[0].Trades) != 1 || second[0].Trades[0].ID != "2/1" {
 		t.Fatalf("incorrect totals or identity: %s", payload)
+	}
+}
+
+func TestPositionWithoutTradesHasEmptyArray(t *testing.T) {
+	result := backtestResult()
+	result.Executions[0].Positions[0].Trades = nil
+	payload, err := MarshalBacktestResult(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output struct {
+		Simulations []struct {
+			Positions []struct {
+				Trades json.RawMessage `json:"trades"`
+			} `json:"positions"`
+		} `json:"simulations"`
+	}
+	if err := json.Unmarshal(payload, &output); err != nil {
+		t.Fatal(err)
+	}
+	if string(output.Simulations[0].Positions[0].Trades) != "[]" {
+		t.Fatalf("expected empty nested trades, got %s", output.Simulations[0].Positions[0].Trades)
+	}
+}
+
+func TestSimulationWithoutPositionsIsPreserved(t *testing.T) {
+	payload, err := MarshalBacktestResult(&engine.BacktestResult{Executions: []*engine.Execution{{ID: "1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(payload) != `{"simulations":[{"id":"1","pnl_history":[],"positions":[]}]}` {
+		t.Fatalf("empty simulation was lost or positions is null: %s", payload)
 	}
 }

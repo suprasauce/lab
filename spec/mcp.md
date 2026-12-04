@@ -53,14 +53,17 @@ Successful responses are MCP structured content (also returned as JSON text):
 PENDING covers both queued and executing jobs; call again later. No RUNNING state.
 
 ```json
-{"id":"123","status":"COMPLETED","results":{"positions":[],"trades":[]}}
+{"id":"123","status":"COMPLETED","results":{"simulations":[{"id":"1","positions":[]}]}}
 ```
 
 COMPLETED returns the stored results unchanged, including older result formats.
 It does not recalculate trades, P&L, or regenerate results.
 
-For new backtests, results contains positions and trades, with no summary.
-Each position includes pnl_history as an array of three-element arrays:
+For new backtests, results contains only a simulations array, with no summary or
+top-level positions/trades. Each simulation has id, positions, and an aggregate pnl_history array of
+three-element points. Positions contain final realized_pnl/unrealized_pnl and
+their own trades arrays, with no per-position history. Simulation IDs are not
+repeated on positions or trades. History format:
 
 ```json
 {
@@ -72,10 +75,10 @@ Each position includes pnl_history as an array of three-element arrays:
 ```
 
 The order is [timestamp, realized_pnl, unrealized_pnl]. Timestamps are RFC3339 IST;
-P&L values are rupee numbers. Empty history is []. Points are per advance, before
+P&L values are rupee numbers. Empty history is []. Points sum realized and unrealized P&L across all positions once per advance, before
 the strategy callback, including the final 15:30 advance. They are not intrabar
 ticks or points created per trade. Missing completed candles retain the previous
-unrealized mark. Final position P&L fields remain separate from the history.
+unrealized mark. Final position P&L fields remain separate. Advances before any trades record zeros; closed positions still contribute realized P&L.
 Read get_documentation(topic="results") for the complete result contract. Older
 records may omit this field; the tool does not backfill their histories.
 

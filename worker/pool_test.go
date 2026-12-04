@@ -114,10 +114,19 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 	if payload == nil {
 		t.Fatalf("completed results were not stored: %s", logs)
 	}
-	if len(payload) != 2 {
+	if len(payload) != 1 {
 		t.Fatalf("unexpected result fields: %v", payload)
 	}
-	trades := payload["trades"].([]any)
+	simulations := payload["simulations"].([]any)
+	if len(simulations) != 1 || simulations[0].(map[string]any)["id"] != "1" {
+		t.Fatalf("incorrect simulations: %v", simulations)
+	}
+	positions := simulations[0].(map[string]any)["positions"].([]any)
+	if len(positions) != 1 {
+		t.Fatalf("incorrect positions: %v", positions)
+	}
+	position := positions[0].(map[string]any)
+	trades := position["trades"].([]any)
 	if len(trades) != 2 {
 		t.Fatalf("incorrect fill count: %d", len(trades))
 	}
@@ -125,14 +134,12 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 	if entry["id"] != "1/1" || entry["quantity"] != json.Number("-1") || entry["price"] != json.Number("100.00") || exit["price"] != json.Number("80.00") || exit["timestamp"] != "2026-01-05T09:16:00+05:30" {
 		t.Fatalf("incorrect fills: %v", trades)
 	}
-	positions := payload["positions"].([]any)
-	position := positions[0].(map[string]any)
-	if len(positions) != 1 || position["quantity"] != json.Number("0") || position["realized_pnl"] != json.Number("1500.00") || position["simulation_id"] != "1" {
+	if len(positions) != 1 || position["quantity"] != json.Number("0") || position["realized_pnl"] != json.Number("1500.00") {
 		t.Fatalf("incorrect position: %v", positions)
 	}
-	history, ok := position["pnl_history"].([]any)
+	history, ok := simulations[0].(map[string]any)["pnl_history"].([]any)
 	if !ok || len(history) == 0 {
-		t.Fatal("worker did not persist position P&L history")
+		t.Fatal("worker did not persist simulation P&L history")
 	}
 	last, ok := history[len(history)-1].([]any)
 	if !ok || len(last) != 3 || last[1] != json.Number("1500.00") || last[2] != json.Number("0.00") {
