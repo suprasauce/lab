@@ -12,9 +12,8 @@ import (
 func TestScriptControlsSynchronousExpiryOrder(t *testing.T) {
 	f := newFixture(t)
 	script, err := LoadSource("simulation.star", `
-def initialize(ctx):
-    print("initialize")
-    ctx.configure()
+def run(ctx):
+    print("run")
     expiries = ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")
     if [(e.date, e.underlying) for e in expiries] != [("2026-09-29", "NIFTY"), ("2026-10-27", "NIFTY")]:
         fail("incorrect expiries")
@@ -22,7 +21,7 @@ def initialize(ctx):
         print("start " + expiry.date)
         ctx.clear_state()
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
+        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
         if "visited" not in ctx.state:
             fail("simulate returned before callbacks")
         print("done " + expiry.date)
@@ -42,9 +41,9 @@ def on_candle(ctx):
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Callback prints use their own thread; completion checks in initialize prove
+	// Callback prints use their own thread; completion checks in run prove
 	// that callbacks finished synchronously with script-managed state resets.
-	want := "initialize|start 2026-10-27|done 2026-10-27|start 2026-09-29|done 2026-09-29"
+	want := "run|start 2026-10-27|done 2026-10-27|start 2026-09-29|done 2026-09-29"
 	if strings.Join(messages, "|") != want {
 		t.Fatalf("messages: %v", messages)
 	}
@@ -55,19 +54,21 @@ def on_candle(ctx):
 
 func TestSimulationAPIErrors(t *testing.T) {
 	for _, tt := range []struct{ name, body, callback, want string }{
+		{"missing callback", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29")`, "pass", "on_candle"},
+		{"invalid callback", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=123)`, "pass", "on_candle"},
 		{"invalid start", `ctx.get_expiries(underlying="NIFTY", start="bad", end="2026-10-31")`, "pass", "start:"},
 		{"invalid end", `ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="bad")`, "pass", "end:"},
 		{"reversed range", `ctx.get_expiries(underlying="NIFTY", start="2026-10-31", end="2026-09-01")`, "pass", "must not be after"},
-		{"invalid simulation start", `ctx.simulate(start_date="bad", end_date="2026-09-29")`, "pass", "start_date:"},
-		{"invalid simulation end", `ctx.simulate(start_date="2026-08-15", end_date="bad")`, "pass", "end_date:"},
-		{"reversed simulation range", `ctx.simulate(start_date="2026-09-29", end_date="2026-08-15")`, "pass", "must not be after"},
-		{"callback failure", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29")`, `fail("callback failed")`, "callback failed"},
-		{"nested simulation", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29")`, `ctx.simulate(None)`, "simulate requires configure during initialize"},
-		{"late discovery", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29")`, `ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")`, "get_expiries requires configure during initialize"},
+		{"invalid simulation start", `ctx.simulate(start_date="bad", end_date="2026-09-29", on_candle=on_candle)`, "pass", "start_date:"},
+		{"invalid simulation end", `ctx.simulate(start_date="2026-08-15", end_date="bad", on_candle=on_candle)`, "pass", "end_date:"},
+		{"reversed simulation range", `ctx.simulate(start_date="2026-09-29", end_date="2026-08-15", on_candle=on_candle)`, "pass", "must not be after"},
+		{"callback failure", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `fail("callback failed")`, "callback failed"},
+		{"nested simulation", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `ctx.simulate(None)`, "simulate is only available during run outside a simulation"},
+		{"late discovery", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")`, "get_expiries is only available during run outside a simulation"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
-			source := "def initialize(ctx):\n    ctx.configure()\n    " + tt.body + "\ndef on_candle(ctx):\n    " + tt.callback + "\n"
+			source := "def run(ctx):\n    " + tt.body + "\ndef on_candle(ctx):\n    " + tt.callback + "\n"
 			script, err := LoadSource("error.star", source)
 			if err != nil {
 				t.Fatal(err)
@@ -98,14 +99,13 @@ func TestEmptyExpiryDiscovery(t *testing.T) {
 
 func TestStatePersistsAcrossExpiriesButNotBacktests(t *testing.T) {
 	script, err := LoadSource("state.star", `
-def initialize(ctx):
+def run(ctx):
     if len(ctx.state) != 0:
         fail("new backtest inherited script state")
-    ctx.configure()
     ctx.state["expiry_count"] = 0
     for expiry in ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
+        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
     if ctx.state["expiry_count"] != 2:
         fail("state did not persist across expiries")
 
@@ -143,11 +143,10 @@ check(ctx)
 
 func TestSimulationIDsRestartPerBacktest(t *testing.T) {
 	script, err := LoadSource("ids.star", `
-def initialize(ctx):
-    ctx.configure()
+def run(ctx):
     expiry = ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")[0]
-    ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
-    ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
+    ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+    ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 
 def on_candle(ctx):
     pass
@@ -170,10 +169,9 @@ def on_candle(ctx):
 func TestSimulateDateRangeWithoutExpiryDiscovery(t *testing.T) {
 	f := newFixture(t)
 	script, err := LoadSource("range.star", `
-def initialize(ctx):
-    ctx.configure()
+def run(ctx):
     ctx.state["ticks"] = 0
-    ctx.simulate(start_date="2026-08-15", end_date="2026-08-15")
+    ctx.simulate(start_date="2026-08-15", end_date="2026-08-15", on_candle=on_candle)
     if ctx.state["ticks"] != 375:
         fail("expected one full session")
 

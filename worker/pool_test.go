@@ -18,11 +18,10 @@ import (
 )
 
 const validScript = `
-def initialize(ctx):
-    ctx.configure()
+def run(ctx):
     for expiry in ctx.get_expiries(underlying="NIFTY", start="2026-01-01", end="2026-01-31"):
         ctx.clear_state()
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
+        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 
 def on_candle(ctx):
     if ctx.time == "09:15":

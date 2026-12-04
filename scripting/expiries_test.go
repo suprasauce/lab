@@ -23,7 +23,7 @@ func TestGetExpiriesOptionalType(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := 0
-			c := &strategyContext{initializing: true, configured: true, getExpiries: func(symbol string, start, end time.Time, kind string) ([]time.Time, error) {
+			c := &strategyContext{running: true, getExpiries: func(symbol string, start, end time.Time, kind string) ([]time.Time, error) {
 				calls++
 				if symbol != "NIFTY" || start.Format(time.DateOnly) != "2026-01-01" || end.Format(time.DateOnly) != "2026-06-30" || kind != tt.want {
 					t.Fatalf("unexpected query input: %s %s %s %s", symbol, start, end, kind)

@@ -11,9 +11,8 @@ import (
 func TestCurrentCandleAndImmediatePriceExecution(t *testing.T) {
 	f := newFixture(t)
 	script, err := LoadSource("immediate.star", `
-def initialize(ctx):
-    ctx.configure()
-    ctx.simulate(start_date="2026-08-15", end_date="2026-08-15")
+def run(ctx):
+    ctx.simulate(start_date="2026-08-15", end_date="2026-08-15", on_candle=on_candle)
 
 def on_candle(ctx):
     if ctx.time != "09:19":

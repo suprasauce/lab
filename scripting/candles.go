@@ -10,7 +10,7 @@ import (
 )
 
 func (c *strategyContext) getCandle(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if c.initializing || c.execution == nil {
+	if c.running || c.execution == nil {
 		return nil, fmt.Errorf("get_candle is only available during on_candle")
 	}
 	var symbol string

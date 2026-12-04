@@ -16,12 +16,11 @@ import (
 )
 
 const setup = `
-def initialize(ctx):
-    ctx.configure()
+def run(ctx):
     for expiry in ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
         ctx.clear_state()
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
+        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 `
 
 func TestLoadStrategySource(t *testing.T) {
@@ -34,12 +33,12 @@ func TestLoadStrategySource(t *testing.T) {
 	}
 }
 
-func TestInitialization(t *testing.T) {
+func TestRunEntrypoint(t *testing.T) {
 	for _, tt := range []struct{ name, source, want string }{
 		{"valid", setup + "\ndef on_candle(ctx):\n    pass\n", ""},
-		{"missing initialize", "def on_candle(ctx):\n    pass\n", "initialize(ctx)"},
-		{"missing callback", setup, "on_candle(ctx)"},
-		{"missing configuration", "def initialize(ctx):\n    pass\ndef on_candle(ctx):\n    pass\n", "configure"},
+		{"missing run", "def trade(ctx):\n    pass\n", "run(ctx)"},
+		{"undefined callback", setup, "on_candle"},
+		{"no simulations", "def run(ctx):\n    pass\n", ""},
 		{"invalid dates", strings.Replace(setup, "2026-09-01", "2027-09-01", 1) + "\ndef on_candle(ctx):\n    pass\n", "start_date"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,8 +53,8 @@ func TestInitialization(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || !script.context.configured || script.context.initializing {
-				t.Fatalf("initialization failed: %v", err)
+			if err != nil || script.context.running {
+				t.Fatalf("run failed: %v", err)
 			}
 		})
 	}
@@ -120,7 +119,7 @@ func TestMissingUnderlying(t *testing.T) {
 
 func TestRuntimeErrors(t *testing.T) {
 	for _, tt := range []struct{ name, body, want string }{
-		{"late configuration", "ctx.configure()", "allowed once during initialize"},
+		{"removed configuration", "ctx.configure()", "no .configure"},
 		{"bad quantity type", "ctx.place_trade(tradingsymbol='NIFTY26NOV26000CE',quantity=-1.5)", "quantity"},
 		{"missing trading symbol", "ctx.place_trade(quantity=-75)", "tradingsymbol"},
 		{"zero quantity", "ctx.place_trade(tradingsymbol='NIFTY26NOV26000CE',quantity=0,price=100)", "nonzero"},

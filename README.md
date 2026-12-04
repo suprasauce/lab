@@ -46,7 +46,7 @@ REST submission endpoint has been removed.
 
 ## Strategy execution
 
-Scripts define `initialize(ctx)` and `on_candle(ctx)`. Initialization configures
+Scripts define `run(ctx)` and supply a callback to `ctx.simulate(start_date, end_date, on_candle)`. The entry point chooses
 and runs inclusive date ranges. Each simulation has fresh positions, trades,
 and indicator state; the script must clear `ctx.state` when independent runs are
 required. Expiry discovery supports optional MONTHLY or WEEKLY filtering.

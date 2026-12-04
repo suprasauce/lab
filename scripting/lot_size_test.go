@@ -63,7 +63,7 @@ func TestGetLotSizeErrors(t *testing.T) {
 			t.Fatal("invalid arguments accepted")
 		}
 	}
-	for _, c := range []*strategyContext{{}, {initializing: true, execution: &engine.Execution{}}} {
+	for _, c := range []*strategyContext{{}, {running: true, execution: &engine.Execution{}}} {
 		_, err := starlark.Eval(&starlark.Thread{}, "lot.star", `ctx.get_lot_size("NIFTY")`, starlark.StringDict{"ctx": c})
 		if err == nil {
 			t.Fatal("lot size exposed outside callback")

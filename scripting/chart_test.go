@@ -83,9 +83,8 @@ func TestChartEMAUsesCallbackContext(t *testing.T) {
 	}
 	mock.ExpectQuery("SELECT c.start_time").WithArgs("NIFTY").WillReturnRows(rows)
 	script, err := LoadSource("chart.star", `
-def initialize(ctx):
-    ctx.configure()
-    ctx.simulate(start_date="2026-01-05", end_date="2026-01-05")
+def run(ctx):
+    ctx.simulate(start_date="2026-01-05", end_date="2026-01-05", on_candle=on_candle)
 
 def on_candle(ctx):
     value = chart.ema("NIFTY", 9, "5m")

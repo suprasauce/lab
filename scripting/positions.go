@@ -8,7 +8,7 @@ import (
 )
 
 func (c *strategyContext) getPositions(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if c.initializing || c.execution == nil {
+	if c.running || c.execution == nil {
 		return nil, fmt.Errorf("get_positions is only available during on_candle")
 	}
 	var tradingSymbol string
@@ -41,7 +41,7 @@ func (c *strategyContext) getPositions(_ *starlark.Thread, b *starlark.Builtin, 
 }
 
 func (c *strategyContext) getLotSize(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if c.initializing || c.execution == nil {
+	if c.running || c.execution == nil {
 		return nil, fmt.Errorf("get_lot_size is only available during on_candle")
 	}
 	var symbol string

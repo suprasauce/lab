@@ -62,7 +62,7 @@ func (c *strategyContext) optionChain(_ *starlark.Thread, b *starlark.Builtin, a
 	if !ok {
 		return nil, fmt.Errorf("filter must be constructed with filter(type=..., value=...)")
 	}
-	if c.initializing || c.execution == nil {
+	if c.running || c.execution == nil {
 		return nil, fmt.Errorf("option_chain is only available during on_candle")
 	}
 	service := optionchain.NewOptionChainService(c.repo)

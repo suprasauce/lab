@@ -15,10 +15,9 @@ import (
 type strategyContext struct {
 	ctx           context.Context
 	repo          *repository.Repository
-	initializing  bool
-	configured    bool
+	running       bool
 	getExpiries   func(string, time.Time, time.Time, string) ([]time.Time, error)
-	simulateRange func(time.Time, time.Time) error
+	simulateRange func(time.Time, time.Time, starlark.Callable) error
 	execution     *engine.Execution
 	state         *starlark.Dict
 }
@@ -31,7 +30,7 @@ func (*strategyContext) Hash() (uint32, error) {
 	return 0, fmt.Errorf("strategy context is unhashable")
 }
 func (*strategyContext) AttrNames() []string {
-	return []string{"configure", "get_candle", "get_lot_size", "option_chain", "get_expiries", "get_expiry", "simulate", "place_trade", "get_positions", "state", "clear_state", "time", "date"}
+	return []string{"get_candle", "get_lot_size", "option_chain", "get_expiries", "get_expiry", "simulate", "place_trade", "get_positions", "state", "clear_state", "time", "date"}
 }
 
 func (c *strategyContext) Attr(name string) (starlark.Value, error) {
@@ -46,8 +45,6 @@ func (c *strategyContext) Attr(name string) (starlark.Value, error) {
 		return starlark.NewBuiltin(name, c.getExpiry), nil
 	case "simulate":
 		return starlark.NewBuiltin(name, c.simulate), nil
-	case "configure":
-		return starlark.NewBuiltin(name, c.configure), nil
 	case "get_candle":
 		return starlark.NewBuiltin(name, c.getCandle), nil
 	case "get_lot_size":
@@ -73,20 +70,9 @@ func (c *strategyContext) Attr(name string) (starlark.Value, error) {
 	return nil, nil
 }
 
-func (c *strategyContext) configure(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if !c.initializing || c.configured {
-		return nil, fmt.Errorf("configure is allowed once during initialize")
-	}
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs); err != nil {
-		return nil, err
-	}
-	c.configured = true
-	return starlark.None, nil
-}
-
 func (c *strategyContext) expiries(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if !c.initializing || !c.configured {
-		return nil, fmt.Errorf("get_expiries requires configure during initialize")
+	if !c.running {
+		return nil, fmt.Errorf("get_expiries is only available during run outside a simulation")
 	}
 	var underlying, start, end, expiryType string
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "underlying", &underlying, "start", &start, "end", &end, "expiry_type?", &expiryType); err != nil {
@@ -122,11 +108,12 @@ func (c *strategyContext) expiries(_ *starlark.Thread, b *starlark.Builtin, args
 }
 
 func (c *strategyContext) simulate(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if !c.initializing || !c.configured {
-		return nil, fmt.Errorf("simulate requires configure during initialize")
+	if !c.running {
+		return nil, fmt.Errorf("simulate is only available during run outside a simulation")
 	}
 	var start, end string
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "start_date", &start, "end_date", &end); err != nil {
+	var onCandle starlark.Callable
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "start_date", &start, "end_date", &end, "on_candle", &onCandle); err != nil {
 		return nil, err
 	}
 	startDate, err := time.Parse(time.DateOnly, start)
@@ -140,7 +127,7 @@ func (c *strategyContext) simulate(_ *starlark.Thread, b *starlark.Builtin, args
 	if startDate.After(endDate) {
 		return nil, fmt.Errorf("start_date must not be after end_date")
 	}
-	if err := c.simulateRange(startDate, endDate); err != nil {
+	if err := c.simulateRange(startDate, endDate, onCandle); err != nil {
 		return nil, err
 	}
 	return starlark.None, nil

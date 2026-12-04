@@ -70,7 +70,7 @@ func TestGetPositionsErrors(t *testing.T) {
 			t.Fatalf("expected error for %s", expression)
 		}
 	}
-	for _, c := range []*strategyContext{{}, {initializing: true, execution: &engine.Execution{}}} {
+	for _, c := range []*strategyContext{{}, {running: true, execution: &engine.Execution{}}} {
 		_, err := starlark.Eval(&starlark.Thread{}, "positions.star", `ctx.get_positions("CE")`, starlark.StringDict{"ctx": c})
 		if err == nil {
 			t.Fatal("positions exposed outside on_candle")

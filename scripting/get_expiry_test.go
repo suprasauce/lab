@@ -20,7 +20,7 @@ func TestGetExpiry(t *testing.T) {
 		name, expression, date, expiry, wantError string
 		expiryType                                string
 		offset                                    int
-		missing, databaseError, initializing      bool
+		missing, databaseError, running           bool
 	}{
 		{name: "nearest expiry after current month expired", expression: `ctx.get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", expiry: "2026-02-24"},
 		{name: "next month from January 31", expression: `ctx.get_expiry(underlying="NIFTY", expiry_type="monthly", offset=1)`, date: "2026-01-31", expiry: "2026-03-30", offset: 1},
@@ -37,7 +37,7 @@ func TestGetExpiry(t *testing.T) {
 		{name: "fractional offset", expression: `ctx.get_expiry("NIFTY", "MONTHLY", 0.5)`, wantError: "want int"},
 		{name: "missing offset", expression: `ctx.get_expiry("NIFTY", "MONTHLY")`, wantError: "missing"},
 		{name: "empty underlying", expression: `ctx.get_expiry("", "MONTHLY", 0)`, wantError: "nonempty"},
-		{name: "initialization", expression: `ctx.get_expiry("NIFTY", "MONTHLY", 0)`, initializing: true, wantError: "only available during on_candle"},
+		{name: "initialization", expression: `ctx.get_expiry("NIFTY", "MONTHLY", 0)`, running: true, wantError: "only available during on_candle"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
@@ -64,7 +64,7 @@ func TestGetExpiry(t *testing.T) {
 					query.WillReturnRows(rows)
 				}
 			}
-			c := &strategyContext{ctx: context.Background(), repo: repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))), execution: &engine.Execution{Time: at}, initializing: tt.initializing}
+			c := &strategyContext{ctx: context.Background(), repo: repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))), execution: &engine.Execution{Time: at}, running: tt.running}
 			value, err := starlark.Eval(&starlark.Thread{}, "expiry.star", tt.expression, starlark.StringDict{"ctx": c})
 			if tt.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantError) {

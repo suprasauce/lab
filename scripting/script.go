@@ -15,10 +15,9 @@ import (
 )
 
 type Script struct {
-	thread     *starlark.Thread
-	initialize starlark.Callable
-	onCandle   starlark.Callable
-	context    *strategyContext
+	thread  *starlark.Thread
+	run     starlark.Callable
+	context *strategyContext
 }
 
 // LoadSource compiles a strategy directly from its stored source.
@@ -33,34 +32,30 @@ func load(filename, source string) (*Script, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load strategy: %w", err)
 	}
-	initialize, ok := globals["initialize"].(starlark.Callable)
+	run, ok := globals["run"].(starlark.Callable)
 	if !ok {
-		return nil, fmt.Errorf("strategy must define initialize(ctx)")
-	}
-	onCandle, ok := globals["on_candle"].(starlark.Callable)
-	if !ok {
-		return nil, fmt.Errorf("strategy must define on_candle(ctx)")
+		return nil, fmt.Errorf("strategy must define run(ctx)")
 	}
 	globals.Freeze()
-	return &Script{thread: thread, initialize: initialize, onCandle: onCandle}, nil
+	return &Script{thread: thread, run: run}, nil
 }
 
-// Run calls initialize once; the script synchronously chooses each simulation range.
+// Run calls run(ctx) once; each simulation supplies its own candle callback.
 func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestResult, error) {
 	result := &engine.BacktestResult{Executions: make([]*engine.Execution, 0)}
-	c := &strategyContext{ctx: ctx, repo: e.Repository(), initializing: true, state: starlark.NewDict(0)}
+	c := &strategyContext{ctx: ctx, repo: e.Repository(), running: true, state: starlark.NewDict(0)}
 	s.context = c
 	callbackThread := &starlark.Thread{Name: s.thread.Name + ":on_candle"}
 	callbackThread.SetLocal("strategy_context", c)
 	c.getExpiries = func(underlying string, start, end time.Time, expiryType string) ([]time.Time, error) {
 		return e.GetExpiries(ctx, underlying, start, end, expiryType)
 	}
-	c.simulateRange = func(start, end time.Time) error {
-		c.initializing = false
-		defer func() { c.initializing = true; c.execution = nil }()
+	c.simulateRange = func(start, end time.Time, onCandle starlark.Callable) error {
+		c.running = false
+		defer func() { c.running = true; c.execution = nil }()
 		cycle, err := e.Simulate(ctx, strconv.Itoa(len(result.Executions)+1), start, end, func(execution *engine.Execution) error {
 			c.execution = execution
-			_, err := starlark.Call(callbackThread, s.onCandle, starlark.Tuple{c}, nil)
+			_, err := starlark.Call(callbackThread, onCandle, starlark.Tuple{c}, nil)
 			if err != nil {
 				return fmt.Errorf("on_candle: %w", err)
 			}
@@ -71,12 +66,9 @@ func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestRes
 		}
 		return err
 	}
-	defer func() { c.initializing = false; c.execution = nil }()
-	if _, err := starlark.Call(s.thread, s.initialize, starlark.Tuple{c}, nil); err != nil {
-		return result, fmt.Errorf("initialize: %w", err)
-	}
-	if !c.configured {
-		return result, fmt.Errorf("initialize must configure the strategy")
+	defer func() { c.running = false; c.execution = nil }()
+	if _, err := starlark.Call(s.thread, s.run, starlark.Tuple{c}, nil); err != nil {
+		return result, fmt.Errorf("run: %w", err)
 	}
 	return result, nil
 }

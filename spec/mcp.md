@@ -9,7 +9,7 @@ Submit a Starlark strategy for asynchronous execution by the existing worker.
 Arguments:
 
 ```json
-{"script":"def initialize(ctx):\n    ctx.configure()\n\ndef on_candle(ctx):\n    pass\n"}
+{"script":"def run(ctx):\n    ctx.simulate(start_date=\"2026-01-01\", end_date=\"2026-01-01\", on_candle=trade)\n\ndef trade(ctx):\n    pass\n"}
 ```
 
 `script` is required and must be a non-empty string. No other arguments are accepted.

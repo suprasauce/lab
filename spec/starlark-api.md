@@ -47,13 +47,13 @@ an error. Do not silently substitute another candle or invent a price.
 
 ## Lifecycle, time, and state
 
-Define both `initialize(ctx)` and `on_candle(ctx)`.
+Define `run(ctx)` as the entry point and pass a callback function to each simulation. The callback can have any name.
 
-1. `initialize` runs once. Call `ctx.configure()` once, with no arguments.
-2. Discover any required expiry ranges during initialization.
-3. Call `ctx.simulate(start_date=..., end_date=...)` during initialization. It runs
-   synchronously, invokes `on_candle` repeatedly, then returns to the next line
-   in `initialize`. Dates are inclusive.
+1. `run(ctx)` runs once. No configuration call is needed.
+2. Discover any required expiry ranges during `run`.
+3. Call `ctx.simulate(start_date=..., end_date=..., on_candle=trade)` during `run`. It runs
+   synchronously, invokes the supplied callback repeatedly, then returns to the next line
+   in `run`. Dates are inclusive.
 4. Each simulation starts with fresh positions, trades, and indicator state.
    It does not clear `ctx.state`. Clear the dictionary explicitly when required.
 
@@ -69,7 +69,7 @@ condition that first becomes true at 15:30.
 Top-level globals are frozen after loading. Keep mutable state in `ctx.state`,
 which supports normal Starlark dictionary operations such as `.get()`, `.clear()`,
 and `.update()`. A fresh backtest starts with an empty dictionary. For an intraday
-strategy with fresh positions each day, call `simulate(day, day)` separately and
+strategy with fresh positions each day, call `simulate(day, day, on_candle=trade)` separately and
 clear state before each call. A single six-month simulation can hold positions
 overnight; it is not automatically intraday.
 
@@ -80,16 +80,15 @@ Functions marked callback-only require an active `on_candle`.
 
 | Call | When | Return and behavior |
 |---|---|---|
-| `ctx.configure()` | Once in `initialize` | `None`; no configuration arguments. |
-| `ctx.simulate(start_date, end_date)` | `initialize`, after configure | `None` after an inclusive date-range simulation finishes. Both arguments are ISO date strings. |
-| `ctx.get_expiries(underlying, start, end, expiry_type="")` | `initialize`, after configure | Ascending list of stored expiry objects in the inclusive range, or `[]`. Optional type MONTHLY selects only monthly rows; WEEKLY includes weekly and monthly rows. Omission/empty string returns all types. Type is case-insensitive. |
+| `ctx.simulate(start_date, end_date, on_candle)` | `run`, outside a simulation | `None` after an inclusive date-range simulation finishes. Dates are ISO strings; on_candle is a required callable receiving ctx. |
+| `ctx.get_expiries(underlying, start, end, expiry_type="")` | `run`, outside a simulation | Ascending list of stored expiry objects in the inclusive range, or `[]`. Optional type MONTHLY selects only monthly rows; WEEKLY includes weekly and monthly rows. Omission/empty string returns all types. Type is case-insensitive. |
 | `ctx.get_expiry(underlying, expiry_type, offset)` | Callback only | Selected expiry object or `None`. Type is MONTHLY or WEEKLY (case-insensitive). |
 | `ctx.get_candle(tradingsymbol)` | Callback only | Current one-minute candle or `None` when missing. Unknown symbols raise an error. |
 | `ctx.get_lot_size(tradingsymbol)` | Callback only | Units per lot for options; `1` for an underlying. No position is required. |
 | `ctx.option_chain(underlying, expiry, option_type, filter)` | Callback only | Trading symbol string or `None`. Expiry is an ISO date string; type is CE or PE. |
 | `ctx.place_trade(tradingsymbol, quantity, price)` | Callback only | Immediate execution; returns the recorded trade ID, such as `"1/1"`. Quantity is signed lots for options or units for underlyings. |
 | `ctx.get_positions(tradingsymbol)` | Callback only | A list containing the symbol's position, whether open or closed, or `[]` if never traded in this simulation. |
-| `ctx.clear_state()` | Initialization or callback | Clears the same dictionary; returns `None`. Equivalent to `ctx.state.clear()`. |
+| `ctx.clear_state()` | `run` or callback | Clears the same dictionary; returns `None`. Equivalent to `ctx.state.clear()`. |
 
 ## Sizing and trade execution
 
@@ -162,7 +161,7 @@ weekends and holidays. The global `date.add(iso_date, days)` also uses calendar 
 - Caching a nearest expiry forever will not advance it after expiry. Select again
   when the trading rules require a new expiry, or simulate each explicit expiry.
 
-For separate monthly simulations, discover the filtered range during initialize,
+For separate monthly simulations, discover the filtered range during `run`,
 then clear state and simulate expiry minus 45 calendar days through each expiry.
 An empty result means no matching rows are registered. Do not invent missing dates.
 For intraday nearest-monthly selection, use get_expiry during the callback instead;
@@ -241,8 +240,7 @@ Monthly expiry dates are selected from PostgreSQL for January through June 2026.
 No manually supplied calendar or expiry-date guessing is needed.
 
 ```python
-def initialize(ctx):
-    ctx.configure()
+def run(ctx):
     expiries = ctx.get_expiries(
         underlying="NIFTY", start="2026-01-01", end="2026-06-30",
         expiry_type="MONTHLY",
@@ -250,10 +248,10 @@ def initialize(ctx):
     for expiry in expiries:
         ctx.state.clear()
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date)
+        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=trade)
 
 
-def on_candle(ctx):
+def trade(ctx):
     expiry = ctx.state["expiry"]
     dte = expiry.get_dte(ctx.date)
 
@@ -300,15 +298,14 @@ exit from 15:15. Both executions use current Open. Each day has fresh execution
 state; weekends/holidays with no session data are skipped by the engine.
 
 ```python
-def initialize(ctx):
-    ctx.configure()
+def run(ctx):
     for i in range(181):
         day = date.add("2026-01-01", i)
         ctx.state.clear()
-        ctx.simulate(start_date=day, end_date=day)
+        ctx.simulate(start_date=day, end_date=day, on_candle=trade)
 
 
-def on_candle(ctx):
+def trade(ctx):
     if ctx.time >= "15:15":
         symbol = ctx.state.get("symbol")
         if symbol != None:
