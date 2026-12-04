@@ -36,7 +36,4 @@ not a production-database backtest, broker comparison, or verification of histor
 availability. No example remained uncompiled or unexecuted; real-data numerical
 outcomes were not validated.
 
-Potential implementation concerns are recorded separately in
-[implementation observations](implementation_notes.md), without changing behavior.
-
 [Documentation index](overview.md)

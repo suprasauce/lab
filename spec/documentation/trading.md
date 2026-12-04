@@ -110,7 +110,7 @@ Internal accounting marks the previous completed candle Close, not the callback'
 current Close. Missing completed candles retain the previous unrealized mark;
 closed positions have zero unrealized P&L. New positions start with zero unrealized
 P&L. These marks do not control execution prices. No P&L history is recorded.
-See [results](results.md) and [implementation notes](implementation_notes.md).
+See [results](results.md).
 
 A one-time entry marker must survive closing to prevent re-entry. Retry each leg's
 exit independently; no automatic liquidation occurs at expiry or simulation end.

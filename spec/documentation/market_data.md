@@ -88,4 +88,4 @@ if fast != None and slow != None:
   incrementally. Source one-minute history is cached in the repository per
   symbol, including empty results, and is not refreshed after later ingestion.
 
-[Lifecycle and callback order](lifecycle.md) · [Implementation observations](implementation_notes.md)
+[Lifecycle and callback order](lifecycle.md)

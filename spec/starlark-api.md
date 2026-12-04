@@ -13,5 +13,4 @@ The reference is organized into topic chapters under `spec/documentation/`.
 | option_chain | [Expiries and contract selection](documentation/option_chain.md) |
 | examples | [Complete strategies](documentation/examples.md) |
 | results | [Result records and P&L](documentation/results.md) |
-| implementation_notes | [Implementation observations](documentation/implementation_notes.md) |
 | validation | [Audit and example validation](documentation/validation.md) |

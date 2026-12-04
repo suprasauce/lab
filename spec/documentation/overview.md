@@ -18,7 +18,6 @@ backtesting platforms.
 | `trading` | [Trading](trading.md) | Sizing trades, choosing prices, inspecting positions, or calculating P&L. |
 | `option_chain` | [Option chain](option_chain.md) | Finding expiries and selecting option contracts. |
 | `results` | [Results](results.md) | Understanding trade records and final position P&L values. |
-| `implementation_notes` | [Implementation observations](implementation_notes.md) | Reviewing current limitations separately from API contracts. |
 | `validation` | [Audit and validation](validation.md) | Source coverage, example checks, and verification limits. |
 | `examples` | [Examples](examples.md) | Adapting complete monthly or intraday strategies. |
 

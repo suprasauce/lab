@@ -49,4 +49,4 @@ trades=[]. No totals are calculated in the result serializer.
 On script/engine failure the worker saves {"error": "..."} and status FAILED,
 not partial successful results. Submission itself does not validate the strategy.
 
-[Position accounting](trading.md) · [Implementation observations](implementation_notes.md)
+[Position accounting](trading.md)
