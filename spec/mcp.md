@@ -24,7 +24,8 @@ Successful structured tool output:
 
 The ID identifies the saved, queued backtest, not a completed result. The worker
 executes the script and stores COMPLETED results or a FAILED error in `lab.backtests`.
-Pending jobs are recovered on server startup. Execution continues independently
+Two workers process jobs from the shared in-memory queue. The queue starts empty;
+pending jobs are not recovered on server startup. Execution continues independently
 of the submitting client's connection after the job has been queued.
 
 Invalid arguments are rejected. Submission failures return an MCP error; internal

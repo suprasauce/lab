@@ -14,12 +14,14 @@ import (
 	"optionsbacktest/utils"
 )
 
-const queueCapacity = 100
+const (
+	queueCapacity = 100
+	workerCount   = 2
+)
 
 type WorkerPool struct {
 	jobs      chan int64
 	startOnce sync.Once
-	startErr  error
 	repo      *repository.Repository
 	logger    *slog.Logger
 }
@@ -32,23 +34,16 @@ func NewWorkerPool(repo *repository.Repository, logger *slog.Logger) *WorkerPool
 	}
 }
 
-func (p *WorkerPool) Start() error {
+func (p *WorkerPool) Start() {
 	p.startOnce.Do(func() {
-		ids, err := p.repo.GetPendingBacktestIDs(context.Background())
-		if err != nil {
-			p.startErr = err
-			return
-		}
-		go func() {
-			for job := range p.jobs {
-				p.processJob(job)
-			}
-		}()
-		for _, id := range ids {
-			p.SubmitJob(id)
+		for range workerCount {
+			go func() {
+				for job := range p.jobs {
+					p.processJob(job)
+				}
+			}()
 		}
 	})
-	return p.startErr
 }
 
 func (p *WorkerPool) processJob(id int64) {

@@ -28,13 +28,6 @@ const queryGetIndicatorCandles = `
 	ORDER BY start_time ASC;
 `
 
-const QueryPendingBacktestIDs = `
-	SELECT id
-	FROM lab.backtests
-	WHERE status = 'PENDING'
-	ORDER BY created_at ASC, id ASC;
-`
-
 // QueryCreateBacktest inserts a backtest using the database defaults for status and results.
 const QueryCreateBacktest = `
 	INSERT INTO lab.backtests (user_id, script)

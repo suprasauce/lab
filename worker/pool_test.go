@@ -5,9 +5,11 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,7 +40,9 @@ func newPoolTest(t *testing.T) (*WorkerPool, sqlmock.Sqlmock, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		mock.ExpectClose()
+		for range db.Stats().OpenConnections {
+			mock.ExpectClose()
+		}
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
@@ -199,8 +203,7 @@ func TestProcessJobDeletedBacktestUpdateIsLogged(t *testing.T) {
 
 func TestWorkerContinuesAfterFetchFailure(t *testing.T) {
 	pool, mock, _ := newPoolTest(t)
-	mock.ExpectQuery(regexp.QuoteMeta(repository.QueryPendingBacktestIDs)).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery(regexp.QuoteMeta(repository.QueryGetBacktest)).WithArgs(int64(1)).WillReturnError(errors.New("fetch failed"))
 	mock.ExpectQuery(regexp.QuoteMeta(repository.QueryGetBacktest)).WithArgs(int64(2)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "script"}).AddRow(int64(2), "invalid script"))
@@ -209,12 +212,8 @@ func TestWorkerContinuesAfterFetchFailure(t *testing.T) {
 	pool.SubmitJob(1)
 	pool.SubmitJob(2)
 	close(pool.jobs)
-	if err := pool.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := pool.Start(); err != nil {
-		t.Fatal(err)
-	}
+	pool.Start()
+	pool.Start()
 
 	deadline := time.NewTimer(2 * time.Second)
 	defer deadline.Stop()
@@ -232,60 +231,77 @@ func TestWorkerContinuesAfterFetchFailure(t *testing.T) {
 	}
 }
 
-func TestWorkerQueuesPendingBacktestsOnStartup(t *testing.T) {
+type startedJob struct {
+	id      int64
+	started chan<- int64
+	once    sync.Once
+}
+
+func (s *startedJob) String() string { return fmt.Sprintf("job %d", s.id) }
+
+func (s *startedJob) Match(value driver.Value) bool {
+	if value != s.id {
+		return false
+	}
+	s.once.Do(func() { s.started <- s.id })
+	return true
+}
+
+func TestStartRunsTwoWorkersOnce(t *testing.T) {
 	pool, mock, _ := newPoolTest(t)
-	rows := sqlmock.NewRows([]string{"id"})
-	// Recovery must also work when the backlog exceeds the channel capacity.
-	for id := int64(1); id <= queueCapacity+2; id++ {
-		rows.AddRow(id)
-	}
-	mock.ExpectQuery(regexp.QuoteMeta(repository.QueryPendingBacktestIDs)).WillReturnRows(rows).RowsWillBeClosed()
-	for id := int64(1); id <= queueCapacity+2; id++ {
-		mock.ExpectQuery(regexp.QuoteMeta(repository.QueryGetBacktest)).WithArgs(id).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "script"}).AddRow(id, "invalid script"))
-		mock.ExpectExec(regexp.QuoteMeta(repository.QueryUpdateBacktest)).
-			WithArgs(id, string(models.BacktestFailed), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
-	}
-	started := make(chan error, 1)
-	go func() { started <- pool.Start() }()
-	select {
-	case err := <-started:
-		if err != nil {
-			t.Fatal(err)
+	mock.MatchExpectationsInOrder(false)
+	started := make(chan int64, 3)
+	for id := int64(1); id <= 3; id++ {
+		// Hold the first two jobs in their DB reads so both consumers are observable.
+		delay := time.Duration(0)
+		if id <= 2 {
+			delay = time.Second
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("startup blocked while recovering pending jobs")
+		script := fmt.Sprintf("def run(ctx):\n    if len(ctx.state) != 0:\n        fail('shared state')\n    ctx.state['job'] = %d\n", id)
+		mock.ExpectQuery(regexp.QuoteMeta(repository.QueryGetBacktest)).
+			WithArgs(&startedJob{id: id, started: started}).WillDelayFor(delay).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "script"}).AddRow(id, script))
+		mock.ExpectExec(regexp.QuoteMeta(repository.QueryUpdateBacktest)).
+			WithArgs(id, string(models.BacktestCompleted), sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	}
-	if err := pool.Start(); err != nil {
-		t.Fatal(err)
-	}
-	close(pool.jobs)
-	deadline := time.NewTimer(2 * time.Second)
+	pool.SubmitJob(1)
+	pool.SubmitJob(2)
+	pool.Start()
+	pool.Start() // Must not spawn another pair of workers.
+	deadline := time.NewTimer(750 * time.Millisecond)
 	defer deadline.Stop()
+	for range 2 {
+		select {
+		case <-started:
+		case <-deadline.C:
+			t.Fatal("two jobs did not start concurrently")
+		}
+	}
+	pool.SubmitJob(3)
+	close(pool.jobs)
+	select {
+	case <-started:
+		t.Fatal("Start spawned more than two workers")
+	case <-time.After(100 * time.Millisecond):
+	}
+	finish := time.NewTimer(3 * time.Second)
+	defer finish.Stop()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
-	for {
-		if mock.ExpectationsWereMet() == nil {
-			return
-		}
+	for mock.ExpectationsWereMet() != nil {
 		select {
 		case <-tick.C:
-		case <-deadline.C:
-			t.Fatal("worker did not process recovered jobs")
+		case <-finish.C:
+			t.Fatal("workers did not finish all jobs exactly once")
 		}
 	}
 }
 
-func TestWorkerStartupReturnsPendingQueryError(t *testing.T) {
-	pool, mock, _ := newPoolTest(t)
-	failure := errors.New("database unavailable")
-	mock.ExpectQuery(regexp.QuoteMeta(repository.QueryPendingBacktestIDs)).WillReturnError(failure)
-	if err := pool.Start(); !errors.Is(err, failure) {
-		t.Fatalf("expected startup failure, got %v", err)
-	}
-	if err := pool.Start(); !errors.Is(err, failure) {
-		t.Fatalf("expected same failure from repeated Start, got %v", err)
-	}
+func TestStartDoesNotQueryDatabase(t *testing.T) {
+	pool, _, _ := newPoolTest(t)
+	close(pool.jobs)
+	pool.Start()
+	pool.Start()
 }
 
 func workerExpiry() time.Time {

@@ -30,9 +30,9 @@ the record COMPLETED or FAILED. Use `get_backtest_results(id)` to retrieve statu
 saved results on completion, or the execution error on failure. While PENDING,
 call the tool again later; jobs retain this status while executing.
 
-The queue is in memory. On startup the worker reloads PENDING backtests from
-PostgreSQL, oldest first. Interrupted jobs restart from the beginning. There is
-one worker and no RUNNING status or automatic retry during normal operation.
+The queue is in memory and starts empty. Two workers process submitted jobs
+concurrently; completion order can differ from submission order. Startup does not
+scan or recover PENDING backtests. There is no RUNNING status or automatic retry.
 
 ## Running the Go server
 

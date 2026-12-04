@@ -28,10 +28,7 @@ func main() {
 
 	repo := repository.NewRepository(db, logger)
 	pool := worker.NewWorkerPool(repo, logger)
-	if err := pool.Start(); err != nil {
-		logger.Error("failed to start backtest worker", "error", err)
-		return
-	}
+	pool.Start()
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", controller.NewMCPHandler(repo, pool, 1, logger))
 	logger.Info("MCP server listening", "address", ":8080", "path", "/mcp")

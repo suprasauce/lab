@@ -88,15 +88,11 @@ func TestSubmitBacktestQueuesWithoutExecuting(t *testing.T) {
 		t.Fatalf("unexpected output: %#v", result.StructuredContent)
 	}
 	// Start the consumer after submission, proving the ID was queued.
-	mock.ExpectQuery(repository.QueryPendingBacktestIDs).
-		WillReturnRows(sqlmock.NewRows([]string{"id"})).RowsWillBeClosed()
 	mock.ExpectQuery(repository.QueryGetBacktest).WithArgs(int64(123)).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "script"}).AddRow(int64(123), script)).RowsWillBeClosed()
 	mock.ExpectExec(repository.QueryUpdateBacktest).WithArgs(int64(123), "FAILED", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	if err := pool.Start(); err != nil {
-		t.Fatal(err)
-	}
+	pool.Start()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(5 * time.Millisecond)
