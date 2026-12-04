@@ -27,6 +27,8 @@ type backtestPosition struct {
 	AveragePrice  json.Number `json:"average_price"`
 	RealizedPnL   json.Number `json:"realized_pnl"`
 	UnrealizedPnL json.Number `json:"unrealized_pnl"`
+	// Each point is [timestamp, realized P&L, unrealized P&L].
+	PnLHistory [][3]any `json:"pnl_history"`
 }
 
 // MarshalBacktestResult serializes positions and fills without pairing trades.
@@ -53,11 +55,20 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 			if position == nil {
 				return nil, fmt.Errorf("backtest position is nil")
 			}
+			history := make([][3]any, 0, len(position.PnLHistory))
+			for _, point := range position.PnLHistory {
+				history = append(history, [3]any{
+					point.Timestamp.In(location).Format(time.RFC3339),
+					json.Number(formatPrice(point.RealizedPnL)),
+					json.Number(formatPrice(point.UnrealizedPnL)),
+				})
+			}
 			output.Positions = append(output.Positions, backtestPosition{
 				SimulationID: position.SimulationID, TradingSymbol: position.TradingSymbol,
 				Quantity: position.Quantity, AveragePrice: json.Number(formatPrice(position.AveragePrice)),
 				RealizedPnL:   json.Number(formatPrice(position.RealizedPnL)),
 				UnrealizedPnL: json.Number(formatPrice(position.UnrealizedPnL)),
+				PnLHistory:    history,
 			})
 			fills = append(fills, position.Trades...)
 		}

@@ -3,6 +3,7 @@ package utils
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -23,6 +24,11 @@ func backtestResult() *engine.BacktestResult {
 func TestMarshalBacktestResult(t *testing.T) {
 	result := backtestResult()
 	result.Executions[0].Positions[0].UnrealizedPnL = -12345
+	// History uses the same rupee precision as the final scalar values.
+	result.Executions[0].Positions[0].PnLHistory = []models.PnLPoint{{
+		Timestamp:   result.Executions[0].Positions[0].Trades[0].Timestamp,
+		RealizedPnL: 352125, UnrealizedPnL: -12345,
+	}}
 	payload, err := MarshalBacktestResult(result)
 	if err != nil {
 		t.Fatal(err)
@@ -41,12 +47,58 @@ func TestMarshalBacktestResult(t *testing.T) {
 		t.Fatalf("incorrect result: %s", payload)
 	}
 	position := output.Positions[0]
-	if len(position) != 6 || position["simulation_id"] != "1" || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
+	if len(position) != 7 || position["simulation_id"] != "1" || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
 		t.Fatalf("incorrect position: %v", position)
 	}
 	first := output.Trades[0]
 	if len(first) != 6 || first["id"] != "1/1" || first["simulation_id"] != "1" || first["tradingsymbol"] != "NIFTY-20260127-25000-CE" || first["timestamp"] != "2026-01-01T09:15:00+05:30" || first["price"] != json.Number("127.05") || first["quantity"] != json.Number("-1") {
 		t.Fatalf("incorrect fill: %v", first)
+	}
+}
+
+func TestMarshalPositionPnLHistory(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		history []models.PnLPoint
+		want    string
+	}{
+		{name: "nil history", want: `[]`},
+		{name: "empty history", history: []models.PnLPoint{}, want: `[]`},
+		{
+			name: "ordered array points with exact paise and IST timestamps",
+			history: []models.PnLPoint{
+				{Timestamp: time.Date(2026, 1, 1, 3, 50, 0, 0, time.UTC), RealizedPnL: 352125, UnrealizedPnL: -12345},
+				{Timestamp: time.Date(2026, 1, 1, 9, 21, 0, 0, time.FixedZone("IST", 19800)), RealizedPnL: math.MaxInt64, UnrealizedPnL: math.MinInt64},
+			},
+			want: `[["2026-01-01T09:20:00+05:30",3521.25,-123.45],["2026-01-01T09:21:00+05:30",92233720368547758.07,-92233720368547758.08]]`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result := backtestResult()
+			position := result.Executions[0].Positions[0]
+			position.PnLHistory = tt.history
+			before := append([]models.PnLPoint(nil), tt.history...)
+			payload, err := MarshalBacktestResult(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output struct {
+				Positions []struct {
+					History json.RawMessage `json:"pnl_history"`
+				} `json:"positions"`
+			}
+			if err := json.Unmarshal(payload, &output); err != nil {
+				t.Fatal(err)
+			}
+			if string(output.Positions[0].History) != tt.want {
+				t.Fatalf("history=%s; want=%s", output.Positions[0].History, tt.want)
+			}
+			for i, point := range before {
+				if point != position.PnLHistory[i] {
+					t.Fatal("serialization mutated engine history")
+				}
+			}
+		})
 	}
 }
 

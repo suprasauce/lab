@@ -14,8 +14,8 @@ Successful worker output contains exactly two top-level arrays:
 }
 ```
 
-There is no summary or historical P&L series. Existing database results from older
-runs are not rewritten and can still contain those former fields.
+There is no summary. Existing database results from older runs are not rewritten;
+they may lack pnl_history or contain fields from previous result formats.
 
 ## Position record
 
@@ -27,10 +27,34 @@ runs are not rewritten and can still contain those former fields.
 | average_price | number | Weighted entry price in rupees; retained when closed. |
 | realized_pnl | number | Cumulative realized rupee P&L across closes and reopens. |
 | unrealized_pnl | number | Latest internal completed-candle mark in rupees; zero when closed. |
+| pnl_history | array of arrays | Per-advance snapshots: [timestamp, realized_pnl, unrealized_pnl]. |
 
 One record per traded symbol per simulation, including closed positions. Missing
 completed candles can leave unrealized_pnl stale. There is no automatic liquidation
-or assumed expiry settlement. P&L histories are neither collected nor returned.
+or assumed expiry settlement.
+
+### P&L history array layout
+
+```json
+{
+  "pnl_history": [
+    ["2026-01-01T09:31:00+05:30", 0.00, 10.00],
+    ["2026-01-01T09:32:00+05:30", 20.00, -5.00]
+  ]
+}
+```
+
+Each point has exactly three elements, in fixed order: RFC3339 IST timestamp,
+cumulative realized rupee P&L, then unrealized rupee P&L. Points preserve advance
+order. An empty history is [], not null. There are no per-point object keys.
+
+Snapshots are recorded after accounting updates on every advance for existing
+positions, before the strategy callback. Trades do not themselves append points;
+their effect appears in the next advance. There are no points before a position
+is created. The final 15:30 advance records a point without invoking the callback.
+Closed positions record realized P&L and zero unrealized P&L. When completed
+candles are missing, the retained unrealized mark is recorded rather than skipping
+the snapshot. No aggregate portfolio curve is calculated.
 
 ## Trade record
 

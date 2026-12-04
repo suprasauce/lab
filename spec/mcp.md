@@ -58,6 +58,26 @@ PENDING covers both queued and executing jobs; call again later. No RUNNING stat
 COMPLETED returns the stored results unchanged, including older result formats.
 It does not recalculate trades, P&L, or regenerate results.
 
+For new backtests, results contains positions and trades, with no summary.
+Each position includes pnl_history as an array of three-element arrays:
+
+```json
+{
+  "pnl_history": [
+    ["2026-01-01T09:31:00+05:30", 0.00, 10.00],
+    ["2026-01-01T09:32:00+05:30", 20.00, -5.00]
+  ]
+}
+```
+
+The order is [timestamp, realized_pnl, unrealized_pnl]. Timestamps are RFC3339 IST;
+P&L values are rupee numbers. Empty history is []. Points are per advance, before
+the strategy callback, including the final 15:30 advance. They are not intrabar
+ticks or points created per trade. Missing completed candles retain the previous
+unrealized mark. Final position P&L fields remain separate from the history.
+Read get_documentation(topic="results") for the complete result contract. Older
+records may omit this field; the tool does not backfill their histories.
+
 ```json
 {"id":"123","status":"FAILED","error":"Execution failure details"}
 ```

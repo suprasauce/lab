@@ -124,15 +124,19 @@ func (e *Execution) advance(at time.Time) error {
 				return err
 			}
 			position.Candle = candle
-			if completed == nil || !completed.Timestamp.Add(candleInterval).Equal(at) {
-				continue
+			if completed != nil && completed.Timestamp.Add(candleInterval).Equal(at) {
+				instrument, err := e.resolveInstrument(position.TradingSymbol)
+				if err != nil {
+					return err
+				}
+				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 			}
-			instrument, err := e.resolveInstrument(position.TradingSymbol)
-			if err != nil {
-				return err
-			}
-			position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 		}
+		position.PnLHistory = append(position.PnLHistory, models.PnLPoint{
+			Timestamp:     at,
+			RealizedPnL:   position.RealizedPnL,
+			UnrealizedPnL: position.UnrealizedPnL,
+		})
 	}
 	return nil
 }

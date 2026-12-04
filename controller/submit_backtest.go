@@ -25,7 +25,7 @@ type submitBacktestResponse struct {
 func registerSubmitBacktest(server *mcp.Server, repo *repository.Repository, pool *worker.WorkerPool, userID int64, logger *slog.Logger) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "submit_backtest",
-		Description: "Submit a Starlark script for background backtesting. Returns its ID after saving and queuing the job; execution and results are handled by the worker.",
+		Description: "Submit a Starlark script for background backtesting. Returns its ID after saving and queuing the job, without waiting for execution. A successful submission does not mean the backtest completed. There is no callback or automatic result delivery. After submitting, you must call get_backtest_results with the returned ID to retrieve status and results. If PENDING, call get_backtest_results again later until COMPLETED or FAILED; do not resubmit the script to check progress.",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"required":             []string{"script"},

@@ -21,7 +21,7 @@ type getBacktestResultsRequest struct {
 func registerGetBacktestResults(server *mcp.Server, repo *repository.Repository, userID int64, logger *slog.Logger) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_backtest_results",
-		Description: "Retrieve a submitted backtest by ID. Returns PENDING while queued or executing, COMPLETED with the saved results, or FAILED with the execution error. Call again later if PENDING. Does not rerun the strategy.",
+		Description: "Use after submit_backtest to retrieve status and results using the returned backtest ID. Results are not delivered through a callback; the client must request them with this tool. Returns PENDING while queued or executing, COMPLETED with the saved results, or FAILED with the execution error. If PENDING, call this tool again later with the same ID until COMPLETED or FAILED. New completed results contain positions and trades, without a summary. Each position includes final realized_pnl, unrealized_pnl, and pnl_history: arrays of [timestamp, realized_pnl, unrealized_pnl] in that exact order. Timestamps are RFC3339 IST; P&L is in rupees. Read get_documentation(topic=\"results\") for history timing and field definitions. Older stored results may have a different format and are returned unchanged. Does not rerun the strategy or create another job.",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"required":             []string{"id"},

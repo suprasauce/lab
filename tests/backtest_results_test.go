@@ -24,6 +24,7 @@ func TestGetBacktestResultsStatuses(t *testing.T) {
 		{"pending", "PENDING", nil, `{"id":"123","status":"PENDING"}`},
 		{"completed", "COMPLETED", `{"positions":[{"realized_pnl":123.45,"unrealized_pnl":-12.34}],"trades":[{"quantity":-1,"price":150.50}]}`, `{"id":"123","status":"COMPLETED","results":{"positions":[{"realized_pnl":123.45,"unrealized_pnl":-12.34}],"trades":[{"quantity":-1,"price":150.50}]}}`},
 		{"empty results", "COMPLETED", `{"positions":[],"trades":[]}`, `{"id":"123","status":"COMPLETED","results":{"positions":[],"trades":[]}}`},
+		{"history arrays preserved", "COMPLETED", `{"positions":[{"realized_pnl":20.00,"unrealized_pnl":-5.00,"pnl_history":[["2026-01-01T09:31:00+05:30",0.00,10.00],["2026-01-01T09:32:00+05:30",20.00,-5.00]]}],"trades":[]}`, `{"id":"123","status":"COMPLETED","results":{"positions":[{"realized_pnl":20.00,"unrealized_pnl":-5.00,"pnl_history":[["2026-01-01T09:31:00+05:30",0.00,10.00],["2026-01-01T09:32:00+05:30",20.00,-5.00]]}],"trades":[]}}`},
 		{"legacy results preserved", "COMPLETED", `{"summary":{"total_pnl":1.23},"positions":[],"trades":[]}`, `{"id":"123","status":"COMPLETED","results":{"summary":{"total_pnl":1.23},"positions":[],"trades":[]}}`},
 		{"failed", "FAILED", `{"error":"Missing option chain data"}`, `{"id":"123","status":"FAILED","error":"Missing option chain data"}`},
 	} {

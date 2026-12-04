@@ -21,7 +21,7 @@ func registerGetDocumentation(server *mcp.Server) {
 			"properties": map[string]any{
 				"topic": map[string]any{
 					"type":        "string",
-					"description": "Chapter to retrieve; omit to read overview.",
+					"description": "Chapter to retrieve; omit to read overview. Use results for position/trade fields and pnl_history array ordering, units, and snapshot timing.",
 					"default":     "overview",
 					"enum":        spec.DocumentationTopics(),
 				},

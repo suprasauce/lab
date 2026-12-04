@@ -17,7 +17,7 @@ backtesting platforms.
 | `market_data` | [Market data](market_data.md) | Reading OHLC, handling missing candles, or using EMA. |
 | `trading` | [Trading](trading.md) | Sizing trades, choosing prices, inspecting positions, or calculating P&L. |
 | `option_chain` | [Option chain](option_chain.md) | Finding expiries and selecting option contracts. |
-| `results` | [Results](results.md) | Understanding trade records and final position P&L values. |
+| `results` | [Results](results.md) | Trade records, final position P&L, and positional pnl_history arrays. |
 | `examples` | [Examples](examples.md) | Adapting complete monthly or intraday strategies. |
 
 Suggested reading order: language, lifecycle, market_data, trading, then

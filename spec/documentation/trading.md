@@ -109,7 +109,10 @@ if positions and positions[0].quantity != 0 and positions[0].candle != None:
 Internal accounting marks the previous completed candle Close, not the callback's
 current Close. Missing completed candles retain the previous unrealized mark;
 closed positions have zero unrealized P&L. New positions start with zero unrealized
-P&L. These marks do not control execution prices. No P&L history is recorded.
+P&L. These marks do not control execution prices. Each advance records an internal
+per-position snapshot of realized and unrealized P&L, including retained marks
+when completed data is missing. Trades alone do not append snapshots. This history
+is included in saved results as positional arrays, but is not exposed to scripts.
 See [results](results.md).
 
 A one-time entry marker must survive closing to prevent re-entry. Retry each leg's

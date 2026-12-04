@@ -231,6 +231,9 @@ func TestFinalSessionCandleIsMarkedAt1530(t *testing.T) {
 	if p.UnrealizedPnL != 1000 || p.Candle != nil {
 		t.Fatal("final completed candle was not marked")
 	}
+	if len(p.PnLHistory) != 1 || !p.PnLHistory[0].Timestamp.Equal(marketTime(15, 30)) || p.PnLHistory[0].UnrealizedPnL != 1000 {
+		t.Fatal("final advance did not record the completed-candle P&L")
+	}
 }
 
 func TestGetLotSizeUsesResolvedExpiry(t *testing.T) {
