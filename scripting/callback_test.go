@@ -3,6 +3,7 @@ package scripting
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,19 +43,25 @@ def second(ctx):
 }
 
 func TestProgrammingGuideExamplesCompile(t *testing.T) {
-	doc, err := os.ReadFile("../spec/starlark-api.md")
+	paths, err := filepath.Glob("../spec/documentation/*.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	count := 0
-	for _, block := range strings.Split(strings.ReplaceAll(string(doc), "\r\n", "\n"), "```python\n")[1:] {
-		source := strings.SplitN(block, "```", 2)[0]
-		if !strings.Contains(source, "def run(ctx):") {
-			continue
-		}
-		count++
-		if _, err := LoadSource("guide.star", source); err != nil {
+	for _, path := range paths {
+		doc, err := os.ReadFile(path)
+		if err != nil {
 			t.Fatal(err)
+		}
+		for _, block := range strings.Split(strings.ReplaceAll(string(doc), "\r\n", "\n"), "```python\n")[1:] {
+			source := strings.SplitN(block, "```", 2)[0]
+			if !strings.Contains(source, "def run(ctx):") {
+				continue
+			}
+			count++
+			if _, err := LoadSource(path, source); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if count == 0 {

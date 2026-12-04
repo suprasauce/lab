@@ -134,7 +134,7 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	if err := e.advance(marketTime(9, 16)); err != nil {
 		t.Fatal(err)
 	}
-	if p.Candle != nil || len(p.TotalPnL) != 2 || p.UnrealizedPnL != 7777777-10000 {
+	if p.Candle != nil || p.UnrealizedPnL != 7777777-10000 {
 		t.Fatal("finished candle was not marked independently of missing current candle")
 	}
 	if candle, err = e.GetCandle("NIFTY"); err != nil || candle != nil {
@@ -143,8 +143,8 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	if err := e.advance(marketTime(9, 17)); err != nil {
 		t.Fatal(err)
 	}
-	if p.Candle == nil || len(p.TotalPnL) != 2 || p.UnrealizedPnL != 7777777-10000 {
-		t.Fatal("missing finished candle should preserve P&L and skip its history point")
+	if p.Candle == nil || p.UnrealizedPnL != 7777777-10000 {
+		t.Fatal("missing finished candle should preserve P&L")
 	}
 	// A script-supplied execution price does not require a historical fill candle.
 	if _, err := e.PlaceTrade("NIFTY", -1, 11000); err != nil {
@@ -190,7 +190,7 @@ func TestUnrealizedPnLWaitsUntilCandleFinishes(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := e.Positions[0]
-		if p.UnrealizedPnL != 0 || p.TotalPnL[0].PnL != 0 {
+		if p.UnrealizedPnL != 0 {
 			t.Fatal("entry exposed unfinished Close in P&L")
 		}
 		// Deliberately make the current and previous closes different.
@@ -201,9 +201,6 @@ func TestUnrealizedPnLWaitsUntilCandleFinishes(t *testing.T) {
 		want := models.Price(1000 * quantity * 65)
 		if p.UnrealizedPnL != want || p.Candle == nil || !p.Candle.Timestamp.Equal(marketTime(9, 16)) || p.Candle.Close != 7777777 {
 			t.Fatal("P&L should use previous Close while script sees current candle")
-		}
-		if len(p.TotalPnL) != 2 || !p.TotalPnL[1].Timestamp.Equal(marketTime(9, 16)) || p.TotalPnL[1].PnL != want {
-			t.Fatal("incorrect completed-candle P&L history")
 		}
 		if _, err := e.PlaceTrade(symbol, -quantity, 12000); err != nil {
 			t.Fatal(err)

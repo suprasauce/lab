@@ -61,7 +61,7 @@ The engine applies option lot sizes when calculating P&L. Scripts own entry,
 exit, price selection, missing-data handling, and any intrabar ordering. Positions
 are not automatically closed at session or simulation end.
 
-Results contain a summary, positions with P&L histories, and individual trades.
+Results contain final positions with realized/unrealized P&L and individual trades.
 See [the Starlark API reference](spec/starlark-api.md) for functions, semantics,
 and complete strategy examples.
 

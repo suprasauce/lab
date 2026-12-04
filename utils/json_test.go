@@ -21,32 +21,28 @@ func backtestResult() *engine.BacktestResult {
 }
 
 func TestMarshalBacktestResult(t *testing.T) {
-	payload, err := MarshalBacktestResult(backtestResult())
+	result := backtestResult()
+	result.Executions[0].Positions[0].UnrealizedPnL = -12345
+	payload, err := MarshalBacktestResult(result)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var output struct {
-		Summary struct {
-			TotalTrades int         `json:"total_trades"`
-			TotalPnL    json.Number `json:"total_pnl"`
-		} `json:"summary"`
 		Positions []map[string]any `json:"positions"`
 		Trades    []map[string]any `json:"trades"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.UseNumber()
+	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&output); err != nil {
 		t.Fatal(err)
 	}
-	if output.Summary.TotalTrades != 3 || output.Summary.TotalPnL.String() != "3521.25" || len(output.Positions) != 1 {
+	if len(output.Trades) != 3 || len(output.Positions) != 1 {
 		t.Fatalf("incorrect result: %s", payload)
 	}
 	position := output.Positions[0]
-	if len(position) != 7 || position["simulation_id"] != "1" || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("0.00") {
+	if len(position) != 6 || position["simulation_id"] != "1" || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
 		t.Fatalf("incorrect position: %v", position)
-	}
-	if totalPnLHistory, ok := position["total_pnl"].([]any); !ok || len(totalPnLHistory) != 0 {
-		t.Fatal("empty total P&L history must be an empty JSON array")
 	}
 	first := output.Trades[0]
 	if len(first) != 6 || first["id"] != "1/1" || first["simulation_id"] != "1" || first["tradingsymbol"] != "NIFTY-20260127-25000-CE" || first["timestamp"] != "2026-01-01T09:15:00+05:30" || first["price"] != json.Number("127.05") || first["quantity"] != json.Number("-1") {
@@ -59,7 +55,7 @@ func TestMarshalBacktestResultEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(payload) != `{"summary":{"total_trades":0,"total_pnl":0.00},"positions":[],"trades":[]}` {
+	if string(payload) != `{"positions":[],"trades":[]}` {
 		t.Fatalf("unexpected empty result: %s", payload)
 	}
 }
@@ -72,7 +68,7 @@ func TestMarshalBacktestResultRejectsNil(t *testing.T) {
 	}
 }
 
-func TestResultsSumPositionPnLWithoutPairingTrades(t *testing.T) {
+func TestResultsPreserveSeparateSimulations(t *testing.T) {
 	result := backtestResult()
 	// A second simulation may use the same symbol and local order sequence.
 	result.Executions = append(result.Executions, &engine.Execution{ID: "2", Positions: []*models.Position{
@@ -85,48 +81,15 @@ func TestResultsSumPositionPnLWithoutPairingTrades(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output struct {
-		Summary struct {
-			TotalTrades int     `json:"total_trades"`
-			TotalPnL    float64 `json:"total_pnl"`
-		} `json:"summary"`
 		Positions []struct {
 			SimulationID string `json:"simulation_id"`
 		} `json:"positions"`
+		Trades []backtestTrade `json:"trades"`
 	}
 	if err := json.Unmarshal(payload, &output); err != nil {
 		t.Fatal(err)
 	}
-	if output.Summary.TotalTrades != 4 || output.Summary.TotalPnL != 3421.25 || len(output.Positions) != 2 || output.Positions[1].SimulationID != "2" {
+	if len(output.Trades) != 4 || len(output.Positions) != 2 || output.Positions[1].SimulationID != "2" {
 		t.Fatalf("incorrect totals or identity: %s", payload)
-	}
-}
-
-func TestMarshalPositionTotalPnLHistory(t *testing.T) {
-	result := backtestResult()
-	result.Executions[0].Positions[0].UnrealizedPnL = -12345
-	result.Executions[0].Positions[0].TotalPnL = []models.PnLPoint{
-		{Timestamp: time.Date(2026, 1, 1, 3, 50, 0, 0, time.UTC), PnL: -12345},
-		{Timestamp: time.Date(2026, 1, 1, 4, 0, 0, 0, time.UTC), PnL: 9876},
-	}
-	payload, err := MarshalBacktestResult(result)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output struct {
-		Positions []struct {
-			TotalPnL []struct {
-				Timestamp string      `json:"timestamp"`
-				PnL       json.Number `json:"pnl"`
-			} `json:"total_pnl"`
-		} `json:"positions"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	if err := decoder.Decode(&output); err != nil {
-		t.Fatal(err)
-	}
-	history := output.Positions[0].TotalPnL
-	if len(history) != 2 || history[0].Timestamp != "2026-01-01T09:20:00+05:30" || history[0].PnL != "-123.45" || history[1].Timestamp != "2026-01-01T09:30:00+05:30" || history[1].PnL != "98.76" {
-		t.Fatalf("incorrect serialized total P&L: %s", payload)
 	}
 }

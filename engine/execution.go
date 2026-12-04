@@ -96,7 +96,6 @@ func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price model
 	e.tradeSequence++
 	trade.ID = fmt.Sprintf("%s/%d", e.ID, e.tradeSequence)
 	position.Trades = append(position.Trades, trade)
-	e.recordPnL(position)
 	return trade.ID, nil
 }
 
@@ -134,7 +133,6 @@ func (e *Execution) advance(at time.Time) error {
 			}
 			position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 		}
-		e.recordPnL(position)
 	}
 	return nil
 }
@@ -159,15 +157,6 @@ func (e *Execution) currentCandle(instrument *instrument) (*models.Candle, error
 		return nil, nil
 	}
 	return &candles[0], nil
-}
-
-func (e *Execution) recordPnL(position *models.Position) {
-	point := models.PnLPoint{Timestamp: e.Time, PnL: position.RealizedPnL + position.UnrealizedPnL}
-	if n := len(position.TotalPnL); n > 0 && position.TotalPnL[n-1].Timestamp.Equal(e.Time) {
-		position.TotalPnL[n-1] = point
-	} else {
-		position.TotalPnL = append(position.TotalPnL, point)
-	}
 }
 
 // Resolve and reuse instrument metadata independently of trade history.

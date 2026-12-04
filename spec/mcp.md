@@ -12,7 +12,7 @@ Arguments:
 {"script":"def run(ctx):\n    ctx.simulate(start_date=\"2026-01-01\", end_date=\"2026-01-01\", on_candle=trade)\n\ndef trade(ctx):\n    pass\n"}
 ```
 
-`script` is required and must be a non-empty string. No other arguments are accepted.
+`script: str` is required, has no default, and must contain non-whitespace text. No other arguments are accepted.
 The exact script is saved in PostgreSQL under the hardcoded user ID `1`.
 The tool does not compile or execute the script during submission.
 
@@ -33,4 +33,6 @@ database details are logged server-side. Script errors are recorded by the worke
 There are no status or result retrieval tools yet. No authentication or user-ID
 header is required; user ID `1` must exist in the database.
 
-See [the Starlark API reference](starlark-api.md) for strategy authoring.
+Only submit_backtest is currently registered. A documentation tool is not yet implemented.
+
+See [the programming guide](documentation/overview.md) for strategy authoring and [results](documentation/results.md) for persisted output.

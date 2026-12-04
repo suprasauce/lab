@@ -11,11 +11,6 @@ import (
 	"optionsbacktest/models"
 )
 
-type backtestSummary struct {
-	TotalTrades int         `json:"total_trades"`
-	TotalPnL    json.Number `json:"total_pnl"`
-}
-
 type backtestTrade struct {
 	ID            string      `json:"id"`
 	SimulationID  string      `json:"simulation_id"`
@@ -26,13 +21,12 @@ type backtestTrade struct {
 }
 
 type backtestPosition struct {
-	SimulationID  string            `json:"simulation_id"`
-	TradingSymbol string            `json:"tradingsymbol"`
-	Quantity      int64             `json:"quantity"`
-	AveragePrice  json.Number       `json:"average_price"`
-	RealizedPnL   json.Number       `json:"realized_pnl"`
-	UnrealizedPnL json.Number       `json:"unrealized_pnl"`
-	TotalPnL      []models.PnLPoint `json:"total_pnl"`
+	SimulationID  string      `json:"simulation_id"`
+	TradingSymbol string      `json:"tradingsymbol"`
+	Quantity      int64       `json:"quantity"`
+	AveragePrice  json.Number `json:"average_price"`
+	RealizedPnL   json.Number `json:"realized_pnl"`
+	UnrealizedPnL json.Number `json:"unrealized_pnl"`
 }
 
 // MarshalBacktestResult serializes positions and fills without pairing trades.
@@ -46,11 +40,9 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 		return nil, fmt.Errorf("load result timezone: %w", err)
 	}
 	output := struct {
-		Summary   backtestSummary    `json:"summary"`
 		Positions []backtestPosition `json:"positions"`
 		Trades    []backtestTrade    `json:"trades"`
 	}{Positions: make([]backtestPosition, 0), Trades: make([]backtestTrade, 0)}
-	totalPnL := new(big.Int)
 	for _, simulation := range result.Executions {
 		if simulation == nil {
 			return nil, fmt.Errorf("backtest execution is nil")
@@ -61,21 +53,12 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 			if position == nil {
 				return nil, fmt.Errorf("backtest position is nil")
 			}
-			totalPnLHistory := make([]models.PnLPoint, 0, len(position.TotalPnL))
-			for _, point := range position.TotalPnL {
-				totalPnLHistory = append(totalPnLHistory, models.PnLPoint{
-					Timestamp: point.Timestamp.In(location),
-					PnL:       point.PnL,
-				})
-			}
 			output.Positions = append(output.Positions, backtestPosition{
 				SimulationID: position.SimulationID, TradingSymbol: position.TradingSymbol,
 				Quantity: position.Quantity, AveragePrice: json.Number(formatPrice(position.AveragePrice)),
 				RealizedPnL:   json.Number(formatPrice(position.RealizedPnL)),
 				UnrealizedPnL: json.Number(formatPrice(position.UnrealizedPnL)),
-				TotalPnL:      totalPnLHistory,
 			})
-			totalPnL.Add(totalPnL, big.NewInt(int64(position.RealizedPnL)))
 			fills = append(fills, position.Trades...)
 		}
 		sort.SliceStable(fills, func(i, j int) bool { return fills[i].Timestamp.Before(fills[j].Timestamp) })
@@ -87,8 +70,6 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 			})
 		}
 	}
-	output.Summary.TotalTrades = len(output.Trades)
-	output.Summary.TotalPnL = json.Number(new(big.Rat).SetFrac(totalPnL, big.NewInt(100)).FloatString(2))
 	return json.Marshal(output)
 }
 
