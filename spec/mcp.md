@@ -30,8 +30,46 @@ of the submitting client's connection after the job has been queued.
 Invalid arguments are rejected. Submission failures return an MCP error; internal
 database details are logged server-side. Script errors are recorded by the worker.
 
-There are no status or result retrieval tools yet. No authentication or user-ID
-header is required; user ID `1` must exist in the database.
+No authentication or user-ID header is required; user ID `1` must exist in the
+database. Result lookup is scoped to the same configured user as submission.
+
+## get_backtest_results
+
+Read a saved backtest's status and results without executing it again.
+Required `id: str` is a positive signed-64-bit database ID returned by
+submit_backtest. No default or other arguments.
+
+```json
+{"id":"123"}
+```
+
+Successful responses are MCP structured content (also returned as JSON text):
+
+```json
+{"id":"123","status":"PENDING"}
+```
+
+PENDING covers both queued and executing jobs; call again later. No RUNNING state.
+
+```json
+{"id":"123","status":"COMPLETED","results":{"positions":[],"trades":[]}}
+```
+
+COMPLETED returns the stored results unchanged, including older result formats.
+It does not recalculate trades, P&L, or regenerate results.
+
+```json
+{"id":"123","status":"FAILED","error":"Execution failure details"}
+```
+
+FAILED is a successful retrieval with the stored execution error, not a pending
+job or MCP tool failure. Results are included only for COMPLETED; error only for
+FAILED. A completed record missing results is a retrieval error, not PENDING.
+
+Invalid arguments are rejected. Unknown IDs and records belonging to another
+user return a "backtest not found" tool error. Database or inconsistent-record
+failures return a generic tool error and are logged server-side. Only id, status,
+and the applicable results/error field are returned; script is not included.
 
 ## get_documentation
 

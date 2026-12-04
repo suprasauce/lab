@@ -1,8 +1,9 @@
 ﻿# Result records
 
 Topic: `results`. This describes persisted output, not Starlark objects. Scripts
-cannot access a results object or mutate these records. The current MCP submission
-tool returns an ID only; see [MCP submission](../mcp.md).
+cannot access a results object or mutate these records. The MCP submission tool
+returns an ID; get_backtest_results(id) returns status and the saved result when
+complete. See [MCP tools](../mcp.md).
 
 Successful worker output contains exactly two top-level arrays:
 

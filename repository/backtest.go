@@ -58,3 +58,14 @@ func (r *Repository) UpdateBacktest(ctx context.Context, id int64, status models
 	}
 	return nil
 }
+
+func (r *Repository) GetBacktestResults(ctx context.Context, id, userID int64) (models.Backtest, error) {
+	var backtest models.Backtest
+	var results []byte
+	if err := r.db.QueryRowContext(ctx, QueryGetBacktestResults, id, userID).
+		Scan(&backtest.ID, &backtest.Status, &results); err != nil {
+		return models.Backtest{}, fmt.Errorf("get backtest %d results: %w", id, err)
+	}
+	backtest.Results = results
+	return backtest, nil
+}

@@ -58,14 +58,14 @@ func TestMCPListsTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Tools) != 2 {
+	if len(result.Tools) != 3 {
 		t.Fatalf("unexpected tools: %+v", result.Tools)
 	}
 	names := map[string]bool{}
 	for _, tool := range result.Tools {
 		names[tool.Name] = true
 	}
-	if !names["submit_backtest"] || !names["get_documentation"] {
+	if !names["submit_backtest"] || !names["get_documentation"] || !names["get_backtest_results"] {
 		t.Fatalf("unexpected tools: %v", names)
 	}
 }
