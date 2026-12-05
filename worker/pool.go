@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"optionsbacktest/engine"
 	"optionsbacktest/models"
@@ -16,7 +17,7 @@ import (
 
 const (
 	queueCapacity = 100
-	workerCount   = 2
+	workerCount   = 1
 )
 
 type WorkerPool struct {
@@ -47,6 +48,11 @@ func (p *WorkerPool) Start() {
 }
 
 func (p *WorkerPool) processJob(id int64) {
+	start := time.Now()
+	defer func() {
+		p.logger.Info("backtest processing finished", "backtest_id", id, "duration", time.Since(start).String())
+	}()
+
 	// A queued job outlives the HTTP request that submitted it.
 	ctx := context.Background()
 	backtest, err := p.repo.GetBacktest(ctx, id)
