@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"optionsbacktest/diagnostics"
 	"optionsbacktest/models"
 )
 
@@ -11,6 +12,7 @@ import (
 // The returned slice is shared and must be treated as read-only. Indicators must
 // exclude candles that have not completed by their simulation timestamp.
 func (r *Repository) GetIndicatorCandles(ctx context.Context, tradingSymbol string) ([]models.Candle, error) {
+	defer diagnostics.Measure(ctx, "repo.GetIndicatorCandles")()
 	r.candlesMu.RLock()
 	candles, ok := r.candles[tradingSymbol]
 	r.candlesMu.RUnlock()

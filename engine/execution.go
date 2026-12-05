@@ -18,11 +18,14 @@ type Execution struct {
 	Time          time.Time
 	tradeSequence int
 	instruments   map[string]*instrument
-	Positions     []*models.Position
-	PnLHistory    []models.PnLPoint
-	ChartService  *chart.ChartService
-	ctx           context.Context
-	repo          *repository.Repository
+	// candles indexes each requested instrument's current-day candles by timestamp.
+	// An empty inner map means the day was fetched but had no candles.
+	candles      map[string]map[time.Time]*models.Candle
+	Positions    []*models.Position
+	PnLHistory   []models.PnLPoint
+	ChartService *chart.ChartService
+	ctx          context.Context
+	repo         *repository.Repository
 }
 
 func newExecution(ctx context.Context, repo *repository.Repository, simulationID string) *Execution {
@@ -113,6 +116,9 @@ func (e *Execution) GetPositions(tradingSymbol string) []*models.Position {
 
 // advance marks the candle that just finished, then exposes current-minute OHLC.
 func (e *Execution) advance(at time.Time) error {
+	if !calendarDate(e.Time).Equal(calendarDate(at)) {
+		clear(e.candles)
+	}
 	e.Time = at
 	point := models.PnLPoint{Timestamp: at}
 	for _, position := range e.Positions {
@@ -152,15 +158,23 @@ func (e *Execution) GetCandle(symbol string) (*models.Candle, error) {
 }
 
 func (e *Execution) currentCandle(instrument *instrument) (*models.Candle, error) {
-	start := e.Time.Truncate(time.Minute)
-	candles, err := e.instrumentCandles(instrument, start, start.Add(time.Microsecond))
-	if err != nil {
-		return nil, fmt.Errorf("current candle for %q: %w", instrument.TradingSymbol, err)
+	dayCandles, ok := e.candles[instrument.TradingSymbol]
+	if !ok {
+		day := calendarDate(e.Time)
+		candles, err := e.instrumentCandles(instrument, day, day.AddDate(0, 0, 1))
+		if err != nil {
+			return nil, fmt.Errorf("current candle for %q: %w", instrument.TradingSymbol, err)
+		}
+		dayCandles = make(map[time.Time]*models.Candle, len(candles))
+		for i := range candles {
+			dayCandles[candles[i].Timestamp.In(marketLocation)] = &candles[i]
+		}
+		if e.candles == nil {
+			e.candles = make(map[string]map[time.Time]*models.Candle)
+		}
+		e.candles[instrument.TradingSymbol] = dayCandles
 	}
-	if len(candles) == 0 {
-		return nil, nil
-	}
-	return &candles[0], nil
+	return dayCandles[e.Time.Truncate(time.Minute).In(marketLocation)], nil
 }
 
 // Resolve and reuse instrument metadata independently of trade history.

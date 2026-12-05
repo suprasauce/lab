@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"optionsbacktest/diagnostics"
 	"optionsbacktest/models"
 )
 
@@ -49,6 +50,7 @@ func (s *OptionChainService) getSymbolByDelta(ctx context.Context, underlying st
 	if err != nil {
 		return "", fmt.Errorf("delta selection: %w", err)
 	}
+	defer diagnostics.Measure(ctx, "delta.calculate_candidates")()
 	symbol, closest := "", math.Inf(1)
 	for _, candidate := range candidates {
 		delta, err := DeltaFromPremium(float64(candle.Open)/100, float64(candidate.StrikePrice)/100, float64(candidate.Premium)/100, years, kind)

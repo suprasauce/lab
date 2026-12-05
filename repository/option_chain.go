@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"optionsbacktest/diagnostics"
 	"time"
 )
 
 // EnsureOptionChain checks database availability without triggering ingestion.
 func (r *Repository) EnsureOptionChain(ctx context.Context, underlying string, expiry time.Time) error {
+	defer diagnostics.Measure(ctx, "repo.EnsureOptionChain")()
 	r.logger.DebugContext(ctx, "checking option chain", "underlying", underlying, "expiry", expiry)
 	var expiryID int64
 	var fetched bool

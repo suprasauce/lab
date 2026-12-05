@@ -88,21 +88,15 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 		if !day.Equal(session) {
 			continue
 		}
-		for tick := 1; tick <= 375; tick++ {
-			start := session.Add(9*time.Hour + 15*time.Minute + time.Duration(tick-1)*time.Minute)
-			if tick == 1 {
-				mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY-20260127-22650-CE").
-					WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}))
-				mock.ExpectQuery("FROM lab.option_contracts").WithArgs("NIFTY-20260127-22650-CE").
-					WillReturnRows(workerContractRows())
-				mock.ExpectQuery("FROM lab.option_candles").WithArgs(int64(101), "1m", start, start).
-					WillReturnRows(workerCandleRows().AddRow(start, "1m", 10000, 10000, 10000, 10000, 0))
-			}
-			if tick == 2 {
-				mock.ExpectQuery("FROM lab.option_candles").WithArgs(int64(101), "1m", start, start).
-					WillReturnRows(workerCandleRows().AddRow(start, "1m", 8000, 8000, 8000, 8000, 0))
-			}
-		}
+		start := session.Add(9*time.Hour + 15*time.Minute)
+		mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY-20260127-22650-CE").
+			WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}))
+		mock.ExpectQuery("FROM lab.option_contracts").WithArgs("NIFTY-20260127-22650-CE").
+			WillReturnRows(workerContractRows())
+		mock.ExpectQuery("FROM lab.option_candles").WithArgs(int64(101), "1m", session, session.AddDate(0, 0, 1).Add(-time.Microsecond)).
+			WillReturnRows(workerCandleRows().
+				AddRow(start, "1m", 10000, 10000, 10000, 10000, 0).
+				AddRow(start.Add(time.Minute), "1m", 8000, 8000, 8000, 8000, 0))
 	}
 	var payload map[string]any
 	mock.ExpectExec(regexp.QuoteMeta(repository.QueryUpdateBacktest)).

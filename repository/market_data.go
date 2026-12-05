@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"time"
 
+	"optionsbacktest/diagnostics"
 	"optionsbacktest/models"
 )
 
 // GetExpiry offsets from the nearest stored expiry on or after the supplied date.
 func (r *Repository) GetExpiry(ctx context.Context, underlying, expiryType string, at time.Time, offset int) (time.Time, error) {
+	defer diagnostics.Measure(ctx, "repo.GetExpiry")()
 	date := at.Format(time.DateOnly)
 	r.logger.DebugContext(ctx, "fetching expiry", "underlying", underlying, "expiry_type", expiryType, "date", date, "offset", offset)
 	var expiry time.Time
@@ -21,6 +23,7 @@ func (r *Repository) GetExpiry(ctx context.Context, underlying, expiryType strin
 
 // GetUnderlying resolves a symbol. Missing symbols return a wrapped sql.ErrNoRows.
 func (r *Repository) GetUnderlying(ctx context.Context, symbol string) (models.Underlying, error) {
+	defer diagnostics.Measure(ctx, "repo.GetUnderlying")()
 	r.logger.DebugContext(ctx, "fetching underlying", "symbol", symbol)
 	var underlying models.Underlying
 	if err := r.db.QueryRowContext(ctx, queryGetUnderlying, symbol).Scan(&underlying.ID, &underlying.Symbol); err != nil {
@@ -38,6 +41,7 @@ func (r *Repository) GetExpiries(
 	endExpiry time.Time,
 	expiryType string,
 ) ([]time.Time, error) {
+	defer diagnostics.Measure(ctx, "repo.GetExpiries")()
 	if startExpiry.After(endExpiry) {
 		return nil, fmt.Errorf("get expiries: start expiry must not be after end expiry")
 	}
@@ -70,6 +74,7 @@ func (r *Repository) GetExpiries(
 
 // GetOptionContractByTradingSymbol reads the stored symbol without ingestion.
 func (r *Repository) GetOptionContractByTradingSymbol(ctx context.Context, tradingSymbol string) (models.Option, error) {
+	defer diagnostics.Measure(ctx, "repo.GetOptionContractByTradingSymbol")()
 	r.logger.DebugContext(ctx, "fetching option contract by trading symbol", "tradingsymbol", tradingSymbol)
 	var contract models.Option
 	err := r.db.QueryRowContext(ctx, queryGetOptionContractByTradingSymbol, tradingSymbol).Scan(
@@ -84,6 +89,7 @@ func (r *Repository) GetOptionContractByTradingSymbol(ctx context.Context, tradi
 
 // GetOptionTradingSymbol reads an existing contract's symbol without ingestion.
 func (r *Repository) GetOptionTradingSymbol(ctx context.Context, underlyingID int64, expiry time.Time, strike models.Price, optionType models.OptionType) (string, error) {
+	defer diagnostics.Measure(ctx, "repo.GetOptionTradingSymbol")()
 	r.logger.DebugContext(ctx, "fetching option trading symbol", "underlying_id", underlyingID,
 		"expiry", expiry, "strike_price", strike, "option_type", optionType)
 	var symbol string
@@ -102,6 +108,7 @@ func (r *Repository) GetUnderlyingCandle(
 	startTime time.Time,
 	timeframe models.Timeframe,
 ) (models.Candle, error) {
+	defer diagnostics.Measure(ctx, "repo.GetUnderlyingCandle")()
 	r.logger.DebugContext(ctx, "fetching underlying candle",
 		"underlying_id", underlyingID,
 		"start_time", startTime,
@@ -133,6 +140,7 @@ func (r *Repository) GetUnderlyingCandles(
 	endTime time.Time,
 	timeframe models.Timeframe,
 ) ([]models.Candle, error) {
+	defer diagnostics.Measure(ctx, "repo.GetUnderlyingCandles")()
 	if startTime.After(endTime) {
 		return nil, fmt.Errorf("get underlying candles: start time must not be after end time")
 	}
@@ -179,6 +187,7 @@ func (r *Repository) GetOptionCandles(
 	endTime time.Time,
 	timeframe models.Timeframe,
 ) ([]models.Candle, error) {
+	defer diagnostics.Measure(ctx, "repo.GetOptionCandles")()
 	if startTime.After(endTime) {
 		return nil, fmt.Errorf("get option candles: start time must not be after end time")
 	}
@@ -225,6 +234,7 @@ type OptionDeltaCandidate struct {
 }
 
 func (r *Repository) GetOptionDeltaCandidates(ctx context.Context, underlyingID int64, expiry time.Time, optionType models.OptionType, candleTime time.Time) ([]OptionDeltaCandidate, error) {
+	defer diagnostics.Measure(ctx, "repo.GetOptionDeltaCandidates")()
 	r.logger.DebugContext(ctx, "fetching delta candidates", "underlying_id", underlyingID, "expiry", expiry, "option_type", optionType, "candle_time", candleTime)
 	rows, err := r.db.QueryContext(ctx, queryGetOptionDeltaCandidates, underlyingID, expiry, optionType, candleTime)
 	if err != nil {
