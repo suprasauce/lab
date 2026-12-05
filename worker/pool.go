@@ -17,7 +17,7 @@ import (
 
 const (
 	queueCapacity = 100
-	workerCount   = 1
+	workerCount   = 2
 )
 
 type WorkerPool struct {
