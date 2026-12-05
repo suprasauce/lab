@@ -40,7 +40,7 @@ def option_chain_fetch():
 
 def safe_message(error):
     message = str(error)
-    for name in ("DATABASE_URL", "BREEZE_API_KEY", "BREEZE_API_SECRET", "BREEZE_SESSION_TOKEN", "UPSTOX_ACCESS_TOKEN"):
+    for name in ("DATABASE_URL", "BREEZE_API_KEY", "BREEZE_API_SECRET", "BREEZE_SESSION_TOKEN", "UPSTOX_ACCESS_TOKEN", "FYERS_SECRET_ID", "FYERS_AUTH_CODE"):
         value = os.environ.get(name)
         if value:
             message = message.replace(value, "[redacted]")
@@ -79,11 +79,15 @@ provider_name = os.environ.get("MARKET_DATA_PROVIDER", values.get("MARKET_DATA_P
 credentials = {
     "breeze": ("BREEZE_API_KEY", "BREEZE_API_SECRET", "BREEZE_SESSION_TOKEN"),
     "upstox": ("UPSTOX_ACCESS_TOKEN",),
+    "fyers": ("FYERS_APP_ID", "FYERS_SECRET_ID", "FYERS_REDIRECT_URI", "FYERS_AUTH_CODE"),
 }
 for name in credentials.get(provider_name, ()):
     if values.get(name) is not None:
         os.environ.setdefault(name, values[name])
-app.config["DATA_PROVIDER"] = create_provider(provider_name)
+try:
+    app.config["DATA_PROVIDER"] = create_provider(provider_name)
+except RuntimeError as error:
+    raise SystemExit(safe_message(error)) from None
 
 
 if __name__ == "__main__":

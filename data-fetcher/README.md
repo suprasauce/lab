@@ -26,8 +26,12 @@ clients with sufficiently long timeouts. There are no workers or scheduled jobs.
 
 | Variable | Source | Purpose |
 | --- | --- | --- |
-| `MARKET_DATA_PROVIDER` | OS environment or `.env` | `breeze` (default) or `upstox`; selected once at startup |
+| `MARKET_DATA_PROVIDER` | OS environment or `.env` | `breeze` (default), `upstox`, or `fyers`; selected once at startup |
 | `UPSTOX_ACCESS_TOKEN` | OS environment or `.env` | Upstox bearer token for instrument search and historical candles |
+| `FYERS_APP_ID` | OS environment or `.env` | Registered App ID including its suffix |
+| `FYERS_SECRET_ID` | OS environment or `.env` | App secret used for the startup code exchange |
+| `FYERS_REDIRECT_URI` | OS environment or `.env` | Redirect URI registered for the FYERS app |
+| `FYERS_AUTH_CODE` | OS environment or `.env` | Fresh single-use authorization code from the login redirect |
 | `DATABASE_URL` | OS environment only | PostgreSQL keyword/value DSN or URL |
 | `BREEZE_API_KEY` | OS environment or `.env` | Breeze application key |
 | `BREEZE_API_SECRET` | OS environment or `.env` | Breeze application secret |
@@ -42,6 +46,45 @@ Breeze authentication remains lazy and its session is reused across requests.
 Get a session token through the [Breeze portal](https://api.icicidirect.com/apiuser/home)
 or the [SDK login flow](https://github.com/Idirect-Tech/Breeze-Python-SDK#api-usage).
 Restart the service after updating the token; automatic renewal is not implemented.
+
+## FYERS manual login, automatic code exchange
+
+FYERS currently supports authentication only. Its underlying and option-chain
+ingestion methods remain TODO and return HTTP 501; this step does not ingest data.
+
+Configure these values in `.env`:
+
+```dotenv
+MARKET_DATA_PROVIDER=fyers
+FYERS_APP_ID=your-app-id
+FYERS_SECRET_ID=your-app-secret
+FYERS_REDIRECT_URI=your-registered-redirect-uri
+FYERS_AUTH_CODE=
+```
+
+1. Start `python main.py` with `FYERS_AUTH_CODE` empty. It prints the FYERS login
+   URL and exits without making a network request.
+2. Open that URL, log in on FYERS, and copy the `auth_code` query parameter from
+   the redirected URL. Paste only that code into `FYERS_AUTH_CODE` in `.env`.
+3. Start `python main.py` again. It exchanges the code for an access token,
+   verifies the token through the read-only Profile API, then starts the server.
+   The app needs Basic/Profile permission.
+
+The token is held only in the client's memory/authorization header. It is never
+printed, written to `.env`, or saved to disk. There is no separate auth helper,
+HTTP auth endpoint, browser launching, or automatic token renewal. The App ID and
+secret produce SHA-256(`app_id:secret_id`) for the code exchange; FYERS issues the
+actual access token. The redirect URI must match the registered app.
+
+Authorization codes expire and are single-use. Once an exchange succeeds, a
+subsequent restart requires a fresh code, even if the previous access token would
+still be valid. Missing/rejected codes or later invalid/expired tokens print new
+login instructions. Network failures and rate limits are reported separately.
+An OS-level `FYERS_AUTH_CODE` overrides `.env`; update or remove it when changing
+codes. Login is a manual code handoff, not an automatic callback handler.
+
+Official flow: [Generate Auth Code](https://fyers.in/api-docs/v3/api/authentication/individual-app/generate-auth-code/)
+then [Validate Auth Code](https://fyers.in/api-docs/v3/api/authentication/individual-app/validate-auth-code/).
 
 ## POST /underlyings/fetch
 

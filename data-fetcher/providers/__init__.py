@@ -8,4 +8,7 @@ def create_provider(name):
     if name == "upstox":
         from .upstox import UpstoxProvider
         return UpstoxProvider()
-    raise ValueError(f"Unsupported MARKET_DATA_PROVIDER {name!r}: expected breeze or upstox")
+    if name == "fyers":
+        from .fyers import FyersProvider
+        return FyersProvider()
+    raise ValueError(f"Unsupported MARKET_DATA_PROVIDER {name!r}: expected breeze, upstox, or fyers")
