@@ -57,3 +57,11 @@ func (r *Repository) GetBacktestStatus(ctx context.Context, id, userID int64) (m
 	}
 	return backtest, nil
 }
+
+func (r *Repository) GetBacktestScript(ctx context.Context, id, userID int64) (models.Backtest, error) {
+	var backtest models.Backtest
+	if err := r.db.QueryRowContext(ctx, QueryGetBacktestScript, id, userID).Scan(&backtest.ID, &backtest.Script); err != nil {
+		return models.Backtest{}, fmt.Errorf("get backtest %d script: %w", id, err)
+	}
+	return backtest, nil
+}

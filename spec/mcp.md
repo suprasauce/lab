@@ -54,6 +54,30 @@ while PENDING; there is no callback, RUNNING state, or automatic result delivery
 This tool never returns results, script, or execution errors and does not load
 the results JSON from PostgreSQL.
 
+## get_backtest_script
+
+Retrieve the exact script saved with a backtest. Required `id: str` is a positive
+signed-64-bit database ID. No defaults or other arguments.
+
+```json
+{"id":"123"}
+```
+
+Returns only these fields as structured content (also JSON text):
+
+```json
+{"id":"123","script":"def run(ctx):\n    pass\n"}
+```
+
+Available for PENDING, COMPLETED, and FAILED backtests. Source comes directly
+from `lab.backtests.script`, preserving whitespace and content; no current strategy
+is fetched. The tool neither compiles nor executes the script, loads results,
+modifies records, or queues work. An empty saved script is returned as an empty
+string. Access uses the same configured-user scope as the other backtest tools.
+Invalid IDs/arguments are rejected. Missing or another user's record returns
+"backtest not found". Database failures are logged server-side and return
+"failed to retrieve backtest script" without internal database details.
+
 ## query_backtest_results
 
 Execute a jq expression against the stored JSON of a COMPLETED backtest.

@@ -16,6 +16,7 @@ func NewMCPHandler(repo *repository.Repository, pool *worker.WorkerPool, userID 
 	registerSubmitBacktest(server, repo, pool, userID, logger)
 	registerGetDocumentation(server)
 	registerGetBacktestStatus(server, repo, userID, logger)
+	registerGetBacktestScript(server, repo, userID, logger)
 	registerQueryBacktestResults(server, repo, userID, logger)
 
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {

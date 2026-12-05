@@ -20,13 +20,14 @@ Controller -> Service -> Repository -> PostgreSQL
 ```
 
 The Go server exposes `get_documentation`, `submit_backtest`,
-`get_backtest_status`, and `query_backtest_results` over Streamable
+`get_backtest_status`, `get_backtest_script`, and `query_backtest_results` over Streamable
 HTTP at `/mcp`. Use `get_documentation(topic)` to read one embedded guide chapter;
 omitting the topic returns the overview. `submit_backtest` accepts only a non-empty
 `script` string. The server inserts a
 PENDING backtest, queues its ID, and returns `{"id":"123"}` without waiting for execution.
 The worker loads and executes the stored script, then saves JSON results and marks
 the record COMPLETED or FAILED. Use `get_backtest_status(id)` to poll only ID and status.
+Use `get_backtest_script(id)` to retrieve the exact saved script for any backtest status.
 After COMPLETED, use `query_backtest_results(id, query)` to retrieve selected
 fields or calculations with jq instead of sending the entire results JSON.
 Jobs remain PENDING while executing; FAILED does not expose execution details

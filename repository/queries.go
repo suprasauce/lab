@@ -53,6 +53,12 @@ const QueryGetBacktestStatus = `
  WHERE id = $1 AND user_id = $2;
 `
 
+const QueryGetBacktestScript = `
+	SELECT id, script
+	FROM lab.backtests
+	WHERE id = $1 AND user_id = $2;
+`
+
 const QueryUpdateBacktest = `
 	UPDATE lab.backtests
 	SET status = $2, results = $3::jsonb, updated_at = NOW()

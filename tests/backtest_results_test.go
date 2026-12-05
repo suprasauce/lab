@@ -34,7 +34,7 @@ func TestGetBacktestStatus(t *testing.T) {
 }
 
 func TestBacktestToolsInvalidArguments(t *testing.T) {
-	for _, name := range []string{"get_backtest_status", "query_backtest_results"} {
+	for _, name := range []string{"get_backtest_status", "query_backtest_results", "get_backtest_script"} {
 		for _, args := range []map[string]any{{}, {"id": "0"}, {"id": "-1"}, {"id": 123}, {"id": "9223372036854775808"}, {"id": "123", "user_id": 1}} {
 			t.Run(name, func(t *testing.T) {
 				ctx, session, _, _, _ := setupMCP(t)
