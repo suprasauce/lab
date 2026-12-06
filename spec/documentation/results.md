@@ -11,59 +11,58 @@ contains positions; each position contains trades:
 
 ```json
 {
-    "simulations": [
+  "simulations": [
+    {
+      "id": "1",
+      "positions": [
         {
-            "id": "1",
-            "positions": [
-                {
-                    "tradingsymbol": "NIFTY",
-                    "quantity": 0,
-                    "average_price": 100.00,
-                    "realized_pnl": 20.00,
-                    "unrealized_pnl": 0.00,
-                    "trades": [
-                        {
-                            "id": "1/1",
-                            "timestamp": "2026-01-01T09:30:00+05:30",
-                            "price": 100.00,
-                            "quantity": 1
-                        },
-                        {
-                            "id": "1/2",
-                            "timestamp": "2026-01-01T09:31:00+05:30",
-                            "price": 120.00,
-                            "quantity": -1
-                        }
-                    ]
-                }
+          "tradingsymbol": "NIFTY",
+          "quantity": 0,
+          "average_price": 100.0,
+          "realized_pnl": 20.0,
+          "unrealized_pnl": 0.0,
+          "trades": [
+            {
+              "id": "1/1",
+              "timestamp": "2026-01-01T09:30:00+05:30",
+              "price": 100.0,
+              "quantity": 1
+            },
+            {
+              "id": "1/2",
+              "timestamp": "2026-01-01T09:31:00+05:30",
+              "price": 120.0,
+              "quantity": -1
+            }
+          ],
+          "pnl_history": [
+            [
+              "2026-01-01T09:31:00+05:30",
+              0.0,
+              10.0
             ],
-            "pnl_history": [
-                [
-                    "2026-01-01T09:31:00+05:30",
-                    0.00,
-                    10.00
-                ],
-                [
-                    "2026-01-01T09:32:00+05:30",
-                    20.00,
-                    0.00
-                ]
+            [
+              "2026-01-01T09:32:00+05:30",
+              20.0,
+              0.0
             ]
+          ]
         }
-    ]
+      ]
+    }
+  ]
 }
 ```
 
 History above is abbreviated. There is no summary or top-level positions/trades array.
 Existing database results from older runs are not rewritten; they may have a
-top-level trades array, lack pnl_history, or contain other previous-format fields.
+top-level trades array, simulation-level pnl_history, no history, or other previous-format fields.
 
 ## Simulation record: simulations[]
 
 | Field | Type | Meaning |
 |---|---|---|
 | id | str | Simulation ID within this backtest: "1", "2", etc., in simulate call order. |
-| pnl_history | array of arrays | Aggregate simulation P&L per advance: [timestamp, realized_pnl, unrealized_pnl]. |
 | positions | array of position records | Positions created in this simulation; [] if no trades occurred. |
 
 Each ctx.simulate call produces one simulation entry, including ranges with no
@@ -81,6 +80,7 @@ simulate calls returns {"simulations":[]}. IDs restart for each backtest.
 | realized_pnl | number | Cumulative realized rupee P&L across closes and reopens. |
 | unrealized_pnl | number | Latest internal completed-candle mark in rupees; zero when closed. |
 | trades | array of trade records | All executions belonging to this position; [] when empty. |
+| pnl_history | array of arrays | Position snapshots: [timestamp, realized_pnl, unrealized_pnl]; [] when empty. |
 
 One record per traded symbol per simulation, including closed positions. Missing
 completed candles can leave unrealized_pnl stale. There is no automatic liquidation
@@ -88,7 +88,7 @@ or assumed expiry settlement. Use the parent simulation's id; it is not repeated
 on positions or trades in result output. The Starlark position snapshot still
 exposes simulation_id; see [trading](trading.md).
 
-## Simulation P&L history: simulations[].pnl_history
+## Position P&L history: simulations[].positions[].pnl_history
 
 ```json
 {
@@ -100,19 +100,28 @@ exposes simulation_id; see [trading](trading.md).
 ```
 
 Each point has exactly three elements, in fixed order: RFC3339 IST timestamp,
-cumulative realized rupee P&L summed across all positions, then their combined
-unrealized rupee P&L. Points preserve advance
-order. An empty history is [], not null. There are no per-point object keys.
+this position's cumulative realized rupee P&L, then its unrealized rupee P&L.
+Points preserve advance order. An empty history is [], not null. There are no
+per-point object keys and no simulation-level history in new results.
 
-One simulation-wide snapshot is recorded after updating all positions on each
-advance, before the strategy callback. No per-position history is stored or returned.
-Trades do not append points; their effect appears in the next advance. Before any
-positions exist, advances record zeros. A full session has 376 points from 09:15
-through 15:30 inclusive; skipped days have none. The final 15:30 advance records a
-point without invoking the callback. Closed positions still contribute cumulative
-realized P&L and zero unrealized P&L. Missing completed candles retain the affected
-position's prior unrealized mark; the aggregate point is still recorded.
-Simulations have independent histories; there is no cross-simulation aggregate.
+During advance(), before the callback, each open position records one point after
+its completed-candle mark is updated. No points exist before the position's first
+trade. Missing completed candles retain the prior unrealized mark and still record
+a point. Trades execute immediately but never append history themselves.
+
+A full close is captured once at the next advance: cumulative realized P&L and
+zero unrealized P&L, even if no option candle exists. Later advances skip that
+closed position. Reopening the same symbol resumes the same history and cumulative
+realized P&L, leaving a gap for its closed period. If a position opens and closes
+within a single callback, the next advance still records its final point. Multiple
+trades within one minute are represented by the next snapshot, not separate points.
+
+The final 15:30 advance can record an open mark or pending final close without a
+callback. Skipped trading days have no advances or points. An open position's
+retained unrealized mark can be stale when completed candle data is missing.
+History is not exposed to Starlark position snapshots. Independent positions and
+simulations do not share history. Consumers aggregating sparse histories must
+account for closed-period gaps and retained cumulative realized P&L.
 
 ## Nested trade record: simulations[].positions[].trades[]
 

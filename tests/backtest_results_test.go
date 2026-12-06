@@ -57,16 +57,16 @@ func TestBacktestToolsInvalidArguments(t *testing.T) {
 }
 
 func TestQueryBacktestResults(t *testing.T) {
-	stored := `{"simulations":[{"id":"1","pnl_history":[["a",0,10],["b",0,-20],["c",5,0]],"positions":[]}]}`
+	stored := `{"simulations":[{"id":"1","positions":[{"pnl_history":[["a",0,10],["b",0,-20],["c",5,0]]}]}]}`
 	for _, tt := range []struct {
 		name, query, want, status string
 		stored                    any
 		dbErr                     error
 		wantErr                   string
 	}{
-		{name: "projection", query: `.simulations[] | {id, count: (.positions|length)}`, want: `[{"id":"1","count":0}]`},
-		{name: "drawdown reduction", query: `.simulations[] | reduce .pnl_history[] as $p ({peak:0, drawdown:0}; ($p[1]+$p[2]) as $v | .peak = ([.peak,$v]|max) | .drawdown = ([.drawdown, (.peak-$v)]|max)) | .drawdown`, want: `[30]`},
-		{name: "multiple outputs", query: `.simulations[].pnl_history[][2]`, want: `[10,-20,0]`},
+		{name: "projection", query: `.simulations[] | {id, count: (.positions|length)}`, want: `[{"id":"1","count":1}]`},
+		{name: "drawdown reduction", query: `.simulations[].positions[] | reduce .pnl_history[] as $p ({peak:0, drawdown:0}; ($p[1]+$p[2]) as $v | .peak = ([.peak,$v]|max) | .drawdown = ([.drawdown, (.peak-$v)]|max)) | .drawdown`, want: `[30]`},
+		{name: "multiple outputs", query: `.simulations[].positions[].pnl_history[][2]`, want: `[10,-20,0]`},
 		{name: "no outputs", query: `empty`, want: `[]`},
 		{name: "null output", query: `null`, want: `[null]`},
 		{name: "legacy", query: `.error`, stored: `{"error":"saved failure"}`, want: `["saved failure"]`},

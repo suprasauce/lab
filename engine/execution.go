@@ -12,7 +12,7 @@ import (
 	"optionsbacktest/repository"
 )
 
-// Execution contains positions, trades, and aggregate P&L history for one simulation.
+// Execution contains positions and their trades and P&L histories for one simulation.
 type Execution struct {
 	ID            string
 	Time          time.Time
@@ -22,7 +22,6 @@ type Execution struct {
 	// An empty inner map means the day was fetched but had no candles.
 	candles      map[string]map[time.Time]*models.Candle
 	Positions    []*models.Position
-	PnLHistory   []models.PnLPoint
 	ChartService *chart.ChartService
 	ctx          context.Context
 	repo         *repository.Repository
@@ -120,12 +119,15 @@ func (e *Execution) advance(at time.Time) error {
 		clear(e.candles)
 	}
 	e.Time = at
-	point := models.PnLPoint{Timestamp: at}
 	for _, position := range e.Positions {
 		completed := position.Candle
 		position.Candle = nil
 		if position.Quantity == 0 {
 			position.UnrealizedPnL = 0
+			// Record a close once, at the advance after its latest trade.
+			if history := position.PnLHistory; len(history) > 0 && position.Trades[len(position.Trades)-1].Timestamp.Before(history[len(history)-1].Timestamp) {
+				continue
+			}
 		} else {
 			candle, err := e.GetCandle(position.TradingSymbol)
 			if err != nil {
@@ -140,10 +142,10 @@ func (e *Execution) advance(at time.Time) error {
 				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 			}
 		}
-		point.RealizedPnL += position.RealizedPnL
-		point.UnrealizedPnL += position.UnrealizedPnL
+		position.PnLHistory = append(position.PnLHistory, models.PnLPoint{
+			Timestamp: at, RealizedPnL: position.RealizedPnL, UnrealizedPnL: position.UnrealizedPnL,
+		})
 	}
-	e.PnLHistory = append(e.PnLHistory, point)
 	return nil
 }
 

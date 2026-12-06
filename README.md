@@ -68,9 +68,9 @@ The engine applies option lot sizes when calculating P&L. Scripts own entry,
 exit, price selection, missing-data handling, and any intrabar ordering. Positions
 are not automatically closed at session or simulation end.
 
-Results contain simulations, each with an ID, an aggregate per-advance P&L history,
-and positions. Each position includes final realized/unrealized P&L and its own
-trades array; histories are not duplicated per position.
+Results contain simulations, each with an ID and positions. Each position includes
+final realized/unrealized P&L, its trades, and its own pnl_history. History records
+open positions at each advance plus one final close point; it resumes on reopening.
 See [the Starlark API reference](spec/starlark-api.md) for functions, semantics,
 and complete strategy examples.
 

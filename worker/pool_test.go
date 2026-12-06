@@ -131,9 +131,9 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 	if len(positions) != 1 || position["quantity"] != json.Number("0") || position["realized_pnl"] != json.Number("1500.00") {
 		t.Fatalf("incorrect position: %v", positions)
 	}
-	history, ok := simulations[0].(map[string]any)["pnl_history"].([]any)
+	history, ok := position["pnl_history"].([]any)
 	if !ok || len(history) == 0 {
-		t.Fatal("worker did not persist simulation P&L history")
+		t.Fatal("worker did not persist position P&L history")
 	}
 	last, ok := history[len(history)-1].([]any)
 	if !ok || len(last) != 3 || last[1] != json.Number("1500.00") || last[2] != json.Number("0.00") {

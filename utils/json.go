@@ -23,14 +23,13 @@ type backtestPosition struct {
 	AveragePrice  json.Number     `json:"average_price"`
 	RealizedPnL   json.Number     `json:"realized_pnl"`
 	UnrealizedPnL json.Number     `json:"unrealized_pnl"`
+	PnLHistory    [][3]any        `json:"pnl_history"`
 	Trades        []backtestTrade `json:"trades"`
 }
 
 type backtestSimulation struct {
-	ID string `json:"id"`
-	// Each point is [timestamp, aggregate realized P&L, aggregate unrealized P&L].
-	PnLHistory [][3]any           `json:"pnl_history"`
-	Positions  []backtestPosition `json:"positions"`
+	ID        string             `json:"id"`
+	Positions []backtestPosition `json:"positions"`
 }
 
 // MarshalBacktestResult serializes each position with its history and executions.
@@ -50,18 +49,18 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 		if simulation == nil {
 			return nil, fmt.Errorf("backtest execution is nil")
 		}
-		history := make([][3]any, 0, len(simulation.PnLHistory))
-		for _, point := range simulation.PnLHistory {
-			history = append(history, [3]any{
-				point.Timestamp.In(location).Format(time.RFC3339),
-				json.Number(formatPrice(point.RealizedPnL)),
-				json.Number(formatPrice(point.UnrealizedPnL)),
-			})
-		}
-		entry := backtestSimulation{ID: simulation.ID, PnLHistory: history, Positions: make([]backtestPosition, 0, len(simulation.Positions))}
+		entry := backtestSimulation{ID: simulation.ID, Positions: make([]backtestPosition, 0, len(simulation.Positions))}
 		for _, position := range simulation.Positions {
 			if position == nil {
 				return nil, fmt.Errorf("backtest position is nil")
+			}
+			history := make([][3]any, 0, len(position.PnLHistory))
+			for _, point := range position.PnLHistory {
+				history = append(history, [3]any{
+					point.Timestamp.In(location).Format(time.RFC3339),
+					json.Number(formatPrice(point.RealizedPnL)),
+					json.Number(formatPrice(point.UnrealizedPnL)),
+				})
 			}
 			trades := make([]backtestTrade, 0, len(position.Trades))
 			for _, trade := range position.Trades {
@@ -76,6 +75,7 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 				Quantity:      position.Quantity, AveragePrice: json.Number(formatPrice(position.AveragePrice)),
 				RealizedPnL:   json.Number(formatPrice(position.RealizedPnL)),
 				UnrealizedPnL: json.Number(formatPrice(position.UnrealizedPnL)),
+				PnLHistory:    history,
 				Trades:        trades,
 			})
 		}

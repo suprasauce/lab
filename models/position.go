@@ -2,7 +2,7 @@ package models
 
 import "time"
 
-// PnLPoint snapshots a simulation's cumulative P&L in paise at an advance.
+// PnLPoint snapshots a position's cumulative P&L in paise at an advance.
 type PnLPoint struct {
 	Timestamp     time.Time
 	RealizedPnL   Price
@@ -20,5 +20,6 @@ type Position struct {
 	RealizedPnL   Price
 	UnrealizedPnL Price
 	Trades        []Trade
+	PnLHistory    []PnLPoint
 	Candle        *Candle
 }

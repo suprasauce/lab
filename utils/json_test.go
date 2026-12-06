@@ -25,7 +25,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 	result := backtestResult()
 	result.Executions[0].Positions[0].UnrealizedPnL = -12345
 	// History uses the same rupee precision as the final scalar values.
-	result.Executions[0].PnLHistory = []models.PnLPoint{{
+	result.Executions[0].Positions[0].PnLHistory = []models.PnLPoint{{
 		Timestamp:   result.Executions[0].Positions[0].Trades[0].Timestamp,
 		RealizedPnL: 352125, UnrealizedPnL: -12345,
 	}}
@@ -36,7 +36,6 @@ func TestMarshalBacktestResult(t *testing.T) {
 	var output struct {
 		Simulations []struct {
 			ID        string           `json:"id"`
-			History   json.RawMessage  `json:"pnl_history"`
 			Positions []map[string]any `json:"positions"`
 		} `json:"simulations"`
 	}
@@ -50,7 +49,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 		t.Fatalf("incorrect result: %s", payload)
 	}
 	position := output.Simulations[0].Positions[0]
-	if len(position) != 6 || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
+	if len(position) != 7 || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
 		t.Fatalf("incorrect position: %v", position)
 	}
 	if _, exists := position["simulation_id"]; exists {
@@ -77,7 +76,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 	}
 }
 
-func TestMarshalSimulationPnLHistory(t *testing.T) {
+func TestMarshalPositionPnLHistory(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		history []models.PnLPoint
@@ -96,8 +95,8 @@ func TestMarshalSimulationPnLHistory(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			result := backtestResult()
-			simulation := result.Executions[0]
-			simulation.PnLHistory = tt.history
+			position := result.Executions[0].Positions[0]
+			position.PnLHistory = tt.history
 			before := append([]models.PnLPoint(nil), tt.history...)
 			payload, err := MarshalBacktestResult(result)
 			if err != nil {
@@ -105,17 +104,19 @@ func TestMarshalSimulationPnLHistory(t *testing.T) {
 			}
 			var output struct {
 				Simulations []struct {
-					History json.RawMessage `json:"pnl_history"`
+					Positions []struct {
+						History json.RawMessage `json:"pnl_history"`
+					} `json:"positions"`
 				} `json:"simulations"`
 			}
 			if err := json.Unmarshal(payload, &output); err != nil {
 				t.Fatal(err)
 			}
-			if string(output.Simulations[0].History) != tt.want {
-				t.Fatalf("history=%s; want=%s", output.Simulations[0].History, tt.want)
+			if string(output.Simulations[0].Positions[0].History) != tt.want {
+				t.Fatalf("history=%s; want=%s", output.Simulations[0].Positions[0].History, tt.want)
 			}
 			for i, point := range before {
-				if point != simulation.PnLHistory[i] {
+				if point != position.PnLHistory[i] {
 					t.Fatal("serialization mutated engine history")
 				}
 			}
@@ -153,6 +154,9 @@ func TestResultsPreserveSeparateSimulations(t *testing.T) {
 			{ID: "2/1", SimulationID: "2", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 1, Price: 100},
 		}},
 	}})
+	for i, position := range []*models.Position{result.Executions[0].Positions[0], result.Executions[0].Positions[1], result.Executions[1].Positions[0]} {
+		position.PnLHistory = []models.PnLPoint{{Timestamp: time.Date(2026, 1, 1, 9, 16, 0, 0, time.UTC), RealizedPnL: models.Price((i + 1) * 100)}}
+	}
 	payload, err := MarshalBacktestResult(result)
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +173,11 @@ func TestResultsPreserveSeparateSimulations(t *testing.T) {
 	first, second := output.Simulations[0].Positions, output.Simulations[1].Positions
 	if len(first) != 2 || len(second) != 1 || len(first[0].Trades) != 3 || len(first[1].Trades) != 1 || first[1].Trades[0].ID != "1/4" || len(second[0].Trades) != 1 || second[0].Trades[0].ID != "2/1" {
 		t.Fatalf("incorrect totals or identity: %s", payload)
+	}
+	for i, position := range []backtestPosition{first[0], first[1], second[0]} {
+		if len(position.PnLHistory) != 1 || position.PnLHistory[0][1] != float64(i+1) {
+			t.Fatal("serialization mixed position histories")
+		}
 	}
 }
 
@@ -199,7 +208,7 @@ func TestSimulationWithoutPositionsIsPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(payload) != `{"simulations":[{"id":"1","pnl_history":[],"positions":[]}]}` {
+	if string(payload) != `{"simulations":[{"id":"1","positions":[]}]}` {
 		t.Fatalf("empty simulation was lost or positions is null: %s", payload)
 	}
 }
