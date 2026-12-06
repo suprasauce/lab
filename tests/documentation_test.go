@@ -12,7 +12,7 @@ import (
 )
 
 func TestGetDocumentationTopics(t *testing.T) {
-	for _, topic := range []string{"overview", "language", "lifecycle", "market_data", "trading", "option_chain", "results", "examples"} {
+	for _, topic := range []string{"overview", "language", "lifecycle", "market_data", "trading", "option_chain", "results", "examples", "research_guidelines"} {
 		t.Run(topic, func(t *testing.T) {
 			ctx, session, _, _, _ := setupMCP(t)
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_documentation", Arguments: map[string]any{"topic": topic}})

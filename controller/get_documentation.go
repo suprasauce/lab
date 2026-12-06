@@ -15,13 +15,13 @@ type getDocumentationRequest struct {
 func registerGetDocumentation(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_documentation",
-		Description: "Read Lab's strategy programming documentation before creating or modifying a Starlark backtest script. Start with overview for the chapter index and reading order, then request the chapters relevant to the strategy. Covers language constraints, run/simulate callbacks, state, candle timing and look-ahead responsibility, trade sizing and pricing, positions, option selection, results, and working examples. Returns one chapter, not the entire guide.",
+		Description: "Read Lab's strategy programming documentation before creating or modifying a Starlark backtest script. Start with overview for the chapter index and reading order, then request the chapters relevant to the strategy. Covers language constraints, run/simulate callbacks, state, candle timing and look-ahead responsibility, trade sizing and pricing, positions, option selection, results, research guidelines, and working examples. Returns one chapter, not the entire guide.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"topic": map[string]any{
 					"type":        "string",
-					"description": "Chapter to retrieve; omit to read overview. Use results for position/trade fields and pnl_history array ordering, units, and snapshot timing.",
+					"description": "Chapter to retrieve; omit to read overview. Use research_guidelines for concise initial reporting and deeper exploration on request. Use results for position/trade fields and pnl_history array ordering, units, and snapshot timing.",
 					"default":     "overview",
 					"enum":        spec.DocumentationTopics(),
 				},

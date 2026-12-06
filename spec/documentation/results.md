@@ -6,6 +6,10 @@ returns an ID; get_backtest_status(id) returns only ID and status. After complet
 query_backtest_results(id, query) runs jq against the stored JSON and returns
 only the query outputs. See [MCP tools](../mcp.md).
 
+For guidance on analyzing and presenting results, read [Research guidelines](research_guidelines.md).
+
+## Stored result structure
+
 Successful worker output contains one top-level simulations array. Each simulation
 contains positions; each position contains trades:
 

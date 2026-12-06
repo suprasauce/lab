@@ -18,6 +18,7 @@ backtesting platforms.
 | `trading` | [Trading](trading.md) | Sizing trades, choosing prices, inspecting positions, or calculating P&L. |
 | `option_chain` | [Option chain](option_chain.md) | Finding expiries and selecting option contracts. |
 | `results` | [Results](results.md) | Nested trades, final position P&L, and per-position pnl_history arrays. |
+| `research_guidelines` | [Research guidelines](research_guidelines.md) | Keeping initial analysis concise and offering deeper exploration on request. |
 | `examples` | [Examples](examples.md) | Adapting complete monthly or intraday strategies. |
 
 Suggested reading order: language, lifecycle, market_data, trading, then

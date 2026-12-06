@@ -99,6 +99,10 @@ emits an array produces one nested array; `empty` returns `{"results":[]}`;
 and reductions are supported by the embedded gojq library. Financial calculations
 and their interpretation belong to the client; the server adds no financial rules.
 
+Keep initial analysis concise and suggest deeper exploration instead of automatically
+performing it. Read get_documentation(topic="research_guidelines") for the client analysis
+and presentation guidance; no fixed response template is required.
+
 Queries do not change stored results. Older JSON formats remain unchanged.
 Read get_documentation(topic="results") for the current simulation/position/trade
 structure and history semantics. New history is at
@@ -129,7 +133,7 @@ a script. Start with overview, then retrieve the relevant reference chapters.
 
 Optional `topic: str` defaults to `"overview"` when omitted. Topic names are
 case-sensitive: overview, language, lifecycle, market_data, trading, option_chain,
-results, examples. No other arguments are accepted.
+results, research_guidelines, examples. No other arguments are accepted.
 
 ```json
 {"topic":"trading"}
