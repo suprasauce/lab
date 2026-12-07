@@ -1,0 +1,44 @@
+{
+  "excluded_source_dates": [
+    "2023-03-30",
+    "2023-06-29"
+  ],
+  "years": {
+    "2019": {
+      "inserted": 47,
+      "skipped": 0
+    },
+    "2020": {
+      "inserted": 53,
+      "skipped": 0
+    },
+    "2021": {
+      "inserted": 52,
+      "skipped": 0
+    },
+    "2022": {
+      "inserted": 52,
+      "skipped": 0
+    },
+    "2023": {
+      "inserted": 0,
+      "skipped": 52
+    },
+    "2024": {
+      "inserted": 0,
+      "skipped": 52
+    },
+    "2025": {
+      "inserted": 0,
+      "skipped": 53
+    },
+    "2026": {
+      "inserted": 0,
+      "skipped": 47
+    }
+  },
+  "existing_rows_unchanged": 204,
+  "inserted": 204,
+  "skipped": 204,
+  "committed": true
+}

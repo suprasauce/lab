@@ -47,9 +47,6 @@ class FyersTests(unittest.TestCase):
         }, timeout=30, allow_redirects=False)
         self.assertEqual(os.environ["FYERS_AUTH_CODE"], "auth-code")
         self.token_response.close.assert_called_once()
-        with patch.dict(app.config, {"DATA_PROVIDER": provider}):
-            result = app.test_client().post("/underlyings/fetch", json={"underlying": "NIFTY", "start_date": "2026-01-01", "end_date": "2026-01-01"})
-            self.assertEqual(result.status_code, 501)
 
     def test_missing_code_prints_url_without_network_request(self):
         with patch.dict(os.environ, {"FYERS_AUTH_CODE": ""}):
@@ -91,6 +88,15 @@ class FyersTests(unittest.TestCase):
         client = create_provider("fyers").client
         self.response.json.return_value = {"s": "error", "code": -17}
         with self.assertRaisesRegex(auth.FyersAuthError, "generate-authcode"):
+            client._get("/data/history")
+
+    def test_successful_empty_history_is_not_an_error(self):
+        client = create_provider("fyers").client
+        self.response.json.return_value = {"s": "no_data", "candles": []}
+        with patch.object(auth.time, "sleep"):
+            self.assertEqual(client._get("/data/history")["candles"], [])
+        self.response.status_code = 422
+        with patch.object(auth.time, "sleep"), self.assertRaises(RuntimeError):
             client._get("/data/history")
 
     def test_rejected_or_used_code_prints_new_login_url(self):

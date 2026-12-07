@@ -4,7 +4,7 @@ Independent Python 3.11+ service sharing the Go application's existing PostgreSQ
 `lab` schema. Two synchronous application endpoints provide underlying history and a historical
 option chain. Both endpoints always fetch 1-minute candles and store `1m`.
 There is no timeframe request parameter. Apply migrations through
-`scripts/migrations/009_drop_option_contract_synced.sql` before deploying this version.
+`scripts/migrations/012_option_candles_iv.sql` before deploying this version.
 
 ## Install and start
 
@@ -49,8 +49,7 @@ Restart the service after updating the token; automatic renewal is not implement
 
 ## FYERS manual login, automatic code exchange
 
-FYERS currently supports authentication only. Its underlying and option-chain
-ingestion methods remain TODO and return HTTP 501; this step does not ingest data.
+FYERS implements both existing ingestion endpoints using 1-minute candles.
 
 Configure these values in `.env`:
 
@@ -86,6 +85,34 @@ codes. Login is a manual code handoff, not an automatic callback handler.
 Official flow: [Generate Auth Code](https://fyers.in/api-docs/v3/api/authentication/individual-app/generate-auth-code/)
 then [Validate Auth Code](https://fyers.in/api-docs/v3/api/authentication/individual-app/validate-auth-code/).
 
+### FYERS ingestion
+
+- Underlying symbols are resolved from the public NSE capital-market symbol
+  master using its underlying-symbol field and index ticker; symbols are not guessed.
+- Underlying history uses `/data/history`. Expired options are discovered through
+  `/data/history/fno/expired/underlying-symbols`; their candles use
+  `/data/history/fno/expired/historical-data` with `include_greeks=1`.
+- Requests are sequential and paced at one request/second. Inclusive windows
+  contain at most 100 calendar days. Each contract's expiry-minus-45-days through
+  expiry range fits in one request. Deep intraday history requires FYERS Prime.
+- IV is read by column name (`iv` or `implied_volatility`) and stored as returned
+  in nullable `option_candles.iv`, without price/paise conversion. Other Greeks
+  are not persisted. Apply `scripts/migrations/012_option_candles_iv.sql` before
+  FYERS option-chain ingestion. Null IV stays NULL; successful empty history is
+  accepted, including contracts without candles.
+- All market data is fetched before the write transaction. The entire option
+  chain, underlying candles and completion flag commit together or roll back.
+- FYERS candle conflicts overwrite OHLCV and option IV, updating `updated_at`
+  while preserving IDs and `created_at`. Incoming NULL IV replaces existing IV.
+  Existing contracts are reused. Other providers retain their skip-on-conflict
+  behavior. Response `inserted` counts affected rows, including updated candles.
+- An expiry with `option_chain_fetched=true` is skipped. Set the flag to false
+  before requesting a refresh. No automatic retry/token refresh is performed;
+  provider errors abort ingestion. Missing data is not synthesized.
+
+FYERS API references: [historical data](https://fyers.in/api-docs/v3/api/market-data/historical-data)
+and [expired F&O history](https://fyers.in/api-docs/v3/api/market-data/expired-fo-data/get-expired-fo-data/).
+
 ## POST /underlyings/fetch
 
 ```json
@@ -106,8 +133,10 @@ Dates are inclusive. The underlying must exist. This manually invoked endpoint
 fetches 1-minute cash/index candles and inserts them as `1m` into
 `lab.underlying_candles`. Requests are split into two-calendar-day windows to
 respect Breeze's candle limit. Supplying `timeframe` is rejected as an unknown field.
-Overlapping requests skip existing `(underlying_id, timeframe, start_time)` rows.
-It returns HTTP 200 with `status`, `fetched`, and newly `inserted` candle counts.
+Overlapping requests match `(underlying_id, timeframe, start_time)` rows.
+Breeze/Upstox skip existing rows; FYERS updates their OHLCV.
+It returns HTTP 200 with `status`, `fetched`, and `inserted` candle counts
+(for FYERS, `inserted` includes updated rows).
 An empty underlying response is successful with zero inserts and can be retried.
 
 These APIs return JSON errors: 400 for invalid input or missing catalog records,
@@ -183,7 +212,8 @@ Success is HTTP 200, after commit, for example:
 
 Counts are illustrative. `contracts` counts generated contracts; `fetched` counts
 option candles returned after per-contract deduplication; `inserted` counts new
-option candles. `underlying_inserted` counts new underlying candles.
+option candles. `underlying_inserted` counts new underlying candles. With FYERS,
+both write counts include updated rows as well as newly inserted rows.
 A request for an expiry already flagged complete returns without Breeze calls:
 
 ```json
@@ -292,6 +322,8 @@ providers/
     option_chain.py      # Atomic chain ingestion
   upstox.py              # Underlying and atomic option-chain ingestion
   upstox_client.py       # Search, expired contracts, and historical requests
+  fyers.py              # Underlying and atomic option-chain upserts, including IV
+  fyers_client.py       # Authentication, symbol master, discovery and history
 ```
 
 No provider API implementation is required by the routes themselves. No SDK or

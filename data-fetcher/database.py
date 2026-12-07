@@ -97,6 +97,35 @@ def insert_underlying_candles(connection, rows):
         return cursor.rowcount
 
 
+def upsert_option_candles(connection, rows):
+    """FYERS refresh: replace market values, including nullable IV."""
+    with connection.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO lab.option_candles
+                   (option_contract_id, start_time, timeframe, open, high, low, close, volume, iv)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (option_contract_id, timeframe, start_time) DO UPDATE SET
+                   open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low,
+                   close = EXCLUDED.close, volume = EXCLUDED.volume, iv = EXCLUDED.iv,
+                   updated_at = NOW()""", rows,
+        )
+        return cursor.rowcount
+
+
+def upsert_underlying_candles(connection, rows):
+    """FYERS refresh: retain identity/creation time and replace OHLCV."""
+    with connection.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO lab.underlying_candles
+                   (underlying_id, start_time, timeframe, open, high, low, close, volume)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (underlying_id, timeframe, start_time) DO UPDATE SET
+                   open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low,
+                   close = EXCLUDED.close, volume = EXCLUDED.volume, updated_at = NOW()""", rows,
+        )
+        return cursor.rowcount
+
+
 def is_option_chain_fetched(connection, expiry_id):
     """Whether the expiry's full 45-DTE, 1-minute chain was ingested."""
     with connection.cursor() as cursor:

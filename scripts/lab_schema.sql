@@ -120,6 +120,7 @@ CREATE TABLE option_candles (
     low BIGINT NOT NULL,
     close BIGINT NOT NULL,
     volume BIGINT NOT NULL,
+    iv DOUBLE PRECISION,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

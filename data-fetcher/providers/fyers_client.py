@@ -1,8 +1,13 @@
 """FYERS authentication and synchronous requests; no automatic token renewal."""
 
 import hashlib
+import csv
+import io
 import os
 import secrets
+import time
+import re
+from decimal import Decimal
 from urllib.parse import urlencode
 
 import requests
@@ -88,12 +93,16 @@ class FyersClient:
             raise FyersAuthError(str(error) + "\n" + str(authentication_required(self.app_id, self.redirect_uri))) from None
         self.session = requests.Session()
         self.session.headers.update({"Authorization": f"{self.app_id}:{self.token}", "Accept": "application/json"})
+        self.last_request = 0.0
 
     def validate_access_token(self):
         # Profile is read-only; do not print or retain account details.
         self._get("/api/v3/profile")
 
     def _get(self, path, params=None):
+        # Sequential requests: conservatively stay below Prime data API limits.
+        time.sleep(max(0, 1.0 - (time.monotonic() - self.last_request)))
+        self.last_request = time.monotonic()
         try:
             response = self.session.get(BASE_URL + path, params=params, timeout=30, allow_redirects=False)
         except requests.RequestException:
@@ -105,8 +114,53 @@ class FyersClient:
             payload = response_payload(response)
             if payload.get("code") in AUTH_ERROR_CODES:
                 raise authentication_required(self.app_id, self.redirect_uri)
+            if 200 <= response.status_code < 300 and payload.get("s") == "no_data" and payload.get("candles") == []:
+                return payload
             if not 200 <= response.status_code < 300 or payload.get("s") != "ok":
                 raise RuntimeError(f"FYERS API request failed (HTTP {response.status_code}, code {payload.get('code')})")
             return payload
         finally:
             response.close()
+
+    def resolve_underlying(self, symbol):
+        # Public download deliberately uses no authenticated session/headers.
+        try:
+            with requests.get("https://public.fyers.in/sym_details/NSE_CM.csv", timeout=30) as response:
+                response.raise_for_status()
+                matches = {row[9] for row in csv.reader(io.StringIO(response.text))
+                           if len(row) > 13 and row[13].upper() == symbol.upper()
+                           and row[9].endswith("-INDEX")}
+        except requests.RequestException:
+            raise RuntimeError("FYERS symbol master request failed") from None
+        if len(matches) != 1:
+            raise ValueError(f"Expected one exact NSE index match for {symbol!r}; found {len(matches)}")
+        return matches.pop()
+
+    def expired_option_contracts(self, instrument, expiry):
+        payload = self._get("/data/history/fno/expired/underlying-symbols", {
+            "symbol": instrument, "expiry_date": expiry.isoformat(),
+        })
+        try:
+            data = payload["data"]
+            symbols = data["contracts"]["options"]
+            if data["expiry_date"] != expiry.isoformat() or not isinstance(symbols, list):
+                raise ValueError()
+            contracts = []
+            for symbol in dict.fromkeys(symbols):
+                # Parse only symbols returned by FYERS discovery. Both monthly
+                # (YYMMM) and weekly (YY + month code + DD) formats are supported.
+                match = re.fullmatch(re.escape("NSE:" + data["symbol"]) +
+                    r"(?:\d{2}[A-Z]{3}|\d{2}[1-9OND]\d{2})(\d+(?:\.\d+)?)(CE|PE)", symbol)
+                if not match:
+                    raise ValueError()
+                contracts.append((symbol, Decimal(match[1]), {"CE": "CALL", "PE": "PUT"}[match[2]]))
+            return contracts
+        except (KeyError, TypeError, ValueError):
+            raise RuntimeError("FYERS returned invalid expired contract metadata") from None
+
+    def historical(self, symbol, start, end, *, options=False):
+        params = {"symbol": symbol, "resolution": "1", "date_format": "1",
+                  "range_from": start.isoformat(), "range_to": end.isoformat()}
+        if options:
+            params.update(include_oi=0, include_greeks=1)
+        return self._get("/data/history/fno/expired/historical-data" if options else "/data/history", params)

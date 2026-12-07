@@ -103,7 +103,7 @@ class Cursor:
         elif "SELECT id FROM lab.option_expiry" in query:
             self.row = (9,) if s.has_expiry else None
         elif "SELECT id FROM lab.option_contracts" in query:
-            contract = s.contracts.get(tuple(args))
+            contract = next((value for key, value in s.contracts.items() if key[:4] == tuple(args)), None)
             self.row = (contract,) if contract is not None else None
         elif "INSERT INTO lab.option_contracts" in query:
             assert s.in_transaction, "contract insert outside transaction"
@@ -136,7 +136,7 @@ class Cursor:
             if target is s.options:
                 assert row[0] in s.contracts.values(), "missing contract ID"
             key = row[:3]
-            if key not in target:
+            if key not in target or "DO UPDATE SET" in query:
                 target[key] = row
                 self.rowcount += 1
 
