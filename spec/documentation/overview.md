@@ -14,6 +14,7 @@ backtesting platforms.
 | `overview` | This chapter | Starting a strategy; choosing what to read next. |
 | `language` | [Language](language.md) | Learning Starlark syntax, functions, and supported values. |
 | `lifecycle` | [Lifecycle](lifecycle.md) | Defining run, simulations, callbacks, dates, and state. |
+| `data_availability` | [Data availability](data_availability.md) | Choosing supported underlyings, historical dates, and expiry ranges. |
 | `market_data` | [Market data](market_data.md) | Reading OHLC, handling missing candles, or using EMA. |
 | `trading` | [Trading](trading.md) | Sizing trades, choosing prices, inspecting positions, or calculating P&L. |
 | `option_chain` | [Option chain](option_chain.md) | Finding expiries and selecting option contracts. |

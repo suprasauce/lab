@@ -132,7 +132,7 @@ Read one chapter of Lab's strategy programming guide before creating or modifyin
 a script. Start with overview, then retrieve the relevant reference chapters.
 
 Optional `topic: str` defaults to `"overview"` when omitted. Topic names are
-case-sensitive: overview, language, lifecycle, market_data, trading, option_chain,
+case-sensitive: overview, language, lifecycle, market_data, data_availability, trading, option_chain,
 results, research_guidelines, examples. No other arguments are accepted.
 
 ```json
