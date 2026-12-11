@@ -2,7 +2,8 @@
 
 Topic: `results`. This describes persisted output, not Starlark objects. Scripts
 cannot access a results object or mutate these records. The MCP submission tool
-returns an ID; get_backtest_status(id) returns only ID and status. After completion,
+returns an ID; get_backtest_status(id) returns ID and status, plus the saved error
+when FAILED and a nonempty message is available. After completion,
 query_backtest_results(id, query) runs jq against the stored JSON and returns
 only the query outputs. See [MCP tools](../mcp.md).
 

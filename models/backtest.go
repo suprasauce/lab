@@ -14,5 +14,6 @@ type Backtest struct {
 	ID      int64
 	Script  string
 	Status  BacktestStatus
+	Error   string
 	Results json.RawMessage
 }

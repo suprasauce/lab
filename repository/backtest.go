@@ -52,7 +52,7 @@ func (r *Repository) GetBacktestResults(ctx context.Context, id, userID int64) (
 
 func (r *Repository) GetBacktestStatus(ctx context.Context, id, userID int64) (models.Backtest, error) {
 	var backtest models.Backtest
-	if err := r.db.QueryRowContext(ctx, QueryGetBacktestStatus, id, userID).Scan(&backtest.ID, &backtest.Status); err != nil {
+	if err := r.db.QueryRowContext(ctx, QueryGetBacktestStatus, id, userID).Scan(&backtest.ID, &backtest.Status, &backtest.Error); err != nil {
 		return models.Backtest{}, fmt.Errorf("get backtest %d status: %w", id, err)
 	}
 	return backtest, nil

@@ -21,7 +21,7 @@ type getBacktestStatusRequest struct {
 func registerGetBacktestStatus(server *mcp.Server, repo *repository.Repository, userID int64, logger *slog.Logger) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_backtest_status",
-		Description: "Get only the id and status of a submitted backtest: PENDING, COMPLETED, or FAILED. Poll again later while PENDING. Use query_backtest_results after COMPLETED to query saved results. Does not execute or resubmit the job.",
+		Description: "Get the id and status of a submitted backtest: PENDING, COMPLETED, or FAILED. FAILED includes the saved execution error when available. Poll again later while PENDING. Use query_backtest_results after COMPLETED to query saved results. Does not execute or resubmit the job.",
 		InputSchema: map[string]any{
 			"type":                 "object",
 			"required":             []string{"id"},

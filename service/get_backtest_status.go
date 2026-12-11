@@ -10,6 +10,7 @@ import (
 type BacktestStatus struct {
 	ID     string                `json:"id"`
 	Status models.BacktestStatus `json:"status"`
+	Error  string                `json:"error,omitempty"`
 }
 
 func GetBacktestStatus(ctx context.Context, repo *repository.Repository, id, userID int64) (BacktestStatus, error) {
@@ -17,5 +18,9 @@ func GetBacktestStatus(ctx context.Context, repo *repository.Repository, id, use
 	if err != nil {
 		return BacktestStatus{}, err
 	}
-	return BacktestStatus{ID: strconv.FormatInt(backtest.ID, 10), Status: backtest.Status}, nil
+	result := BacktestStatus{ID: strconv.FormatInt(backtest.ID, 10), Status: backtest.Status}
+	if backtest.Status == models.BacktestFailed {
+		result.Error = backtest.Error
+	}
+	return result, nil
 }

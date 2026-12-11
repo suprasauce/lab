@@ -36,14 +36,14 @@ database. Result lookup is scoped to the same configured user as submission.
 
 ## get_backtest_status
 
-Read only the saved backtest ID and status. Required `id: str` is a positive
+Read the saved backtest ID, status, and execution error when failed. Required `id: str` is a positive
 signed-64-bit database ID. No other arguments or defaults.
 
 ```json
 {"id":"123"}
 ```
 
-Output contains exactly these two fields:
+PENDING and COMPLETED output contain exactly these two fields:
 
 ```json
 {"id":"123","status":"COMPLETED"}
@@ -51,8 +51,15 @@ Output contains exactly these two fields:
 
 Status is PENDING (queued or executing), COMPLETED, or FAILED. Poll again later
 while PENDING; there is no callback, RUNNING state, or automatic result delivery.
-This tool never returns results, script, or execution errors and does not load
-the results JSON from PostgreSQL.
+FAILED also includes `error` when a nonempty saved failure message exists:
+
+```json
+{"id":"123","status":"FAILED","error":"option chain not available for NIFTY expiry 2026-12-15"}
+```
+
+Missing/empty saved errors are omitted. This tool never returns results or script.
+SQL extracts only the failure message for FAILED rows rather than returning the
+full results JSON to the application.
 
 ## get_backtest_script
 
@@ -120,7 +127,7 @@ loader, environment loader, external inputs, or custom I/O functions are configu
 Invalid jq, runtime errors, cancellation, missing results, and non-COMPLETED status
 return tool errors. Both lookup tools enforce the configured user scope; unknown
 or another user's IDs return "backtest not found". Database errors return generic
-tool errors. FAILED execution details are not exposed by these tools.
+tool errors. Use get_backtest_status to retrieve saved FAILED execution errors.
 
 After submit_backtest, poll get_backtest_status until COMPLETED or FAILED.
 After COMPLETED, call query_backtest_results for the requested data; never

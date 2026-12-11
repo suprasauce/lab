@@ -17,16 +17,27 @@ import (
 )
 
 func TestGetBacktestStatus(t *testing.T) {
-	for _, status := range []string{"PENDING", "COMPLETED", "FAILED"} {
-		t.Run(status, func(t *testing.T) {
+	for _, tt := range []struct{ status, savedError string }{
+		{"PENDING", ""}, {"COMPLETED", ""},
+		{"FAILED", "option chain not available for NIFTY expiry 2026-12-15"},
+		{"FAILED", ""},
+	} {
+		t.Run(tt.status+tt.savedError, func(t *testing.T) {
 			ctx, session, mock, _, _ := setupMCP(t)
-			mock.ExpectQuery(repository.QueryGetBacktestStatus).WithArgs(int64(123), int64(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "status"}).AddRow(123, status))
+			mock.ExpectQuery(repository.QueryGetBacktestStatus).WithArgs(int64(123), int64(2)).WillReturnRows(sqlmock.NewRows([]string{"id", "status", "error"}).AddRow(123, tt.status, tt.savedError))
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_backtest_status", Arguments: map[string]any{"id": "123"}})
 			if err != nil || result.IsError {
 				t.Fatalf("%v, %+v", err, result)
 			}
 			output := result.StructuredContent.(map[string]any)
-			if len(output) != 2 || output["id"] != "123" || output["status"] != status {
+			fields := 2
+			if tt.savedError != "" {
+				fields++
+				if output["error"] != tt.savedError {
+					t.Fatalf("saved failure message not returned: %v", output)
+				}
+			}
+			if len(output) != fields || output["id"] != "123" || output["status"] != tt.status {
 				t.Fatalf("unexpected status: %v", output)
 			}
 		})

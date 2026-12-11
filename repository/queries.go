@@ -48,7 +48,8 @@ const QueryGetBacktestResults = `
 `
 
 const QueryGetBacktestStatus = `
- SELECT id, status
+ SELECT id, status,
+        CASE WHEN status = 'FAILED' THEN COALESCE(results->>'error', '') ELSE '' END AS error
  FROM lab.backtests
  WHERE id = $1 AND user_id = $2;
 `
