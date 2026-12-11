@@ -21,8 +21,8 @@ func ema(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwar
 	if period <= 0 {
 		return nil, fmt.Errorf("period must be positive")
 	}
-	if models.Timeframe(timeframe) != models.Timeframe5m {
-		return nil, fmt.Errorf("unsupported timeframe %q: expected 5m", timeframe)
+	if models.Timeframe(timeframe) != models.Timeframe5m && models.Timeframe(timeframe) != models.Timeframe15m {
+		return nil, fmt.Errorf("unsupported timeframe %q: expected 5m or 15m", timeframe)
 	}
 	c, ok := thread.Local("strategy_context").(*strategyContext)
 	if !ok || c.running || c.execution == nil {

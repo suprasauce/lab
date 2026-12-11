@@ -61,9 +61,9 @@ EMA of completed aggregated closes; callback-only. All parameters required:
 |---|---|---|
 | tradingsymbol | str | Nonblank stored symbol; underlying or option history. |
 | period | int | Positive; alpha = 2 / (period + 1). |
-| timeframe | str | Exactly "5m" in the scripting API. |
+| timeframe | str | "5m" or "15m". |
 
-No defaults. Returns a rupee value, or None when no complete five-minute bar has
+No defaults. Returns a rupee value, or None when no complete bar of the requested timeframe has
 ever initialized this EMA. Unknown symbols with no history also produce None
 (the indicator query does not independently validate instrument existence).
 Errors: invalid arguments, unsupported timeframe, outside callback, DB failures.
@@ -74,13 +74,17 @@ fast = chart.ema(tradingsymbol="NIFTY", period=9, timeframe="5m")
 slow = chart.ema("NIFTY", 21, "5m")
 if fast != None and slow != None:
     difference = fast - slow
+
+ema15 = chart.ema("NIFTY", 9, "15m")
 ```
 
 - Aggregates stored one-minute rows into 09:15-aligned session windows. Only a
-  window containing all five consecutive minutes contributes; incomplete windows
+  window containing all 5 or 15 consecutive minutes, respectively, contributes; incomplete windows
   are skipped, never filled. Pre/post-market rows are ignored.
 - Uses windows whose end <= ctx's full simulation timestamp. At 09:20 it can use
   09:15–09:20; at 09:19 it cannot. Current-minute get_candle has different semantics.
+- For "15m", windows are 09:15-09:30, 09:30-09:45, etc. At 09:30 the first
+  window contributes; at 09:15 only earlier sessions' completed bars can contribute.
 - Seeds from the earliest complete stored bar's Close, **not** an SMA of period bars.
   Uses all available preceding history, even before the simulation's start date.
   It may be available at 09:15 and before period bars have accumulated.
