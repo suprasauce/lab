@@ -1,8 +1,10 @@
 # Strategy examples
 
-Topic: `examples`. Both complete strategies use the current run(ctx) lifecycle.
-All code below was compiled and executed against synthetic SQL-backed market
-data; this validates API usage, not actual data coverage or profitability.
+Topic: `examples`. All complete strategies use the current run(ctx) lifecycle.
+The first two examples were compiled and executed against synthetic SQL-backed
+market data. The third is the exact saved script from completed backtest 456.
+These examples illustrate API usage and explicit strategy rules, not a guarantee
+of data coverage, profitability, or realistic execution.
 
 Read [lifecycle](lifecycle.md), [market_data](market_data.md), [trading](trading.md),
 and [option_chain](option_chain.md) before adapting these examples.
@@ -114,5 +116,136 @@ def trade(ctx):
 Scheduled exits run before entry logic, so entry is not attempted after exit time.
 A missing exit candle is retried each minute through the final callback at 15:29.
 Daily simulations isolate results; they do not create an exit if every retry fails.
+
+## Complete example: next-week EMA trend credit spreads (backtest 456)
+
+Source: the exact saved script of completed backtest **456**, read on 2026-12-11.
+One continuous simulation runs from 2019-01-01 through 2026-12-08; state and EMA
+history persist across trading days.
+
+Rules:
+
+- Evaluate signals at 15-minute boundaries only when the script observed all 15
+  preceding one-minute NIFTY candles. Compare the preceding completed Close with
+  EMA 200, using EMA 20/50 for trend direction, all on `15m`.
+- Bullish (`EMA20 > EMA50` and Close > EMA200): sell a PE two strikes below ATM
+  and buy a PE six strikes below ATM. Bearish: sell a CE two strikes above ATM
+  and buy a CE six strikes above ATM. One lot per leg; buy the hedge first.
+- Choose a stored expiry in the **next Monday-Sunday calendar week**, including
+  monthly expiries. This is not always `get_expiry(..., offset=1)`. The Monday
+  anchor 2018-01-01 lets the helper derive weekdays with calendar-day differences.
+- Enter at current option Opens once both candles exist. Hold overnight. Exit
+  on an opposite EMA20/50 relationship or from 15:15 on expiry day; retry missing
+  exit candles independently. Once flat, another qualifying signal can re-enter,
+  including within the same callback. No stop loss is implemented.
+- On expiry day at 15:29 only, if an exit option candle is absent but NIFTY's
+  current candle exists, explicitly trade at intrinsic value calculated using
+  its Close. This is a **synthetic strategy-chosen price**, not an observed option
+  fill or the official settlement price. Otherwise, a missing exit remains open.
+
+Important boundaries: 09:15 is a boundary, so the script can evaluate the preceding
+session's complete final bar then. EMA uses completed bars; execution uses the
+current minute's option Opens. Stored chain availability is still required:
+`option_chain_fetched=false` raises an error, rather than skipping that expiry.
+The helper examines at most three upcoming expiry rows. See
+[data availability](data_availability.md) before choosing dates.
+
+```python
+def run(ctx):
+    ctx.state.clear()
+    ctx.simulate("2019-01-01", "2026-12-08", on_candle=trade)
+
+def trade(ctx):
+    s = ctx.state
+    minute = int(ctx.time[3:5])
+    boundary = minute % 15 == 0
+    complete = boundary and s.get("count", 0) == 15
+    close = s.get("close")
+    if boundary:
+        s["count"] = 0
+    if ctx.time == "09:15":
+        s["count"] = 0
+    spot = ctx.get_candle("NIFTY")
+    if spot != None:
+        s["count"] = s.get("count", 0) + 1
+        s["close"] = spot.close
+
+    direction = 0
+    fast = None
+    slow = None
+    if complete:
+        fast = chart.ema("NIFTY", 20, "15m")
+        slow = chart.ema("NIFTY", 50, "15m")
+        long = chart.ema("NIFTY", 200, "15m")
+        if fast != None and slow != None and long != None:
+            if fast > slow and close > long:
+                direction = 1
+            elif fast < slow and close < long:
+                direction = -1
+
+    if s.get("legs"):
+        if ctx.date >= s["expiry"] and ctx.time >= "15:15":
+            s["exiting"] = True
+        if complete and fast != None and slow != None:
+            if (s["side"] == 1 and fast < slow) or (s["side"] == -1 and fast > slow):
+                s["exiting"] = True
+        if s.get("exiting", False):
+            remaining = []
+            for symbol in s["legs"]:
+                p = ctx.get_positions(symbol)[0]
+                c = ctx.get_candle(symbol)
+                if p.quantity != 0:
+                    if c != None:
+                        ctx.place_trade(symbol, -p.quantity, c.open)
+                    elif ctx.date == s["expiry"] and ctx.time == "15:29" and spot != None:
+                        parts = symbol.split("-")
+                        strike = int(parts[2])
+                        price = max(0, spot.close - strike) if parts[3] == "CE" else max(0, strike - spot.close)
+                        ctx.place_trade(symbol, -p.quantity, price)
+                    else:
+                        remaining.append(symbol)
+            s["legs"] = remaining
+            if remaining:
+                return
+            s["exiting"] = False
+        else:
+            return
+
+    if direction == 0 or spot == None:
+        return
+    expiry = get_next_week_expiry(ctx)
+    if expiry == None:
+        return
+    typ = "PE" if direction == 1 else "CE"
+    short = ctx.option_chain("NIFTY", expiry.date, typ, filter("offset", -2 * direction))
+    hedge = ctx.option_chain("NIFTY", expiry.date, typ, filter("offset", -6 * direction))
+    if short == None or hedge == None:
+        return
+    a = ctx.get_candle(short)
+    b = ctx.get_candle(hedge)
+    if a == None or b == None:
+        return
+    ctx.place_trade(hedge, 1, b.open)
+    ctx.place_trade(short, -1, a.open)
+    s.update({"legs": [short, hedge], "expiry": expiry.date, "side": direction, "exiting": False})
+
+def get_next_week_expiry(ctx):
+    nearest = ctx.get_expiry("NIFTY", "WEEKLY", 0)
+    if nearest == None:
+        return None
+    elapsed = nearest.get_dte("2018-01-01") - nearest.get_dte(ctx.date)
+    weekday = elapsed % 7
+    next_monday = date.add(ctx.date, 7 - weekday)
+    next_sunday = date.add(next_monday, 6)
+    for offset in range(3):
+        expiry = ctx.get_expiry("NIFTY", "WEEKLY", offset)
+        if expiry == None:
+            return None
+        if next_monday <= expiry.date and expiry.date <= next_sunday:
+            return expiry
+        if expiry.date > next_sunday:
+            return None
+    return None
+```
 
 [Documentation index](overview.md)
