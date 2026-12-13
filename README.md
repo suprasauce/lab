@@ -69,8 +69,9 @@ exit, price selection, missing-data handling, and any intrabar ordering. Positio
 are not automatically closed at session or simulation end.
 
 Results contain simulations, each with an ID and positions. Each position includes
-final realized/unrealized P&L, its trades, and its own pnl_history. History records
-open positions at each advance plus one final close point; it resumes on reopening.
+final realized/unrealized P&L, its trades, and separate realized_pnl_history and
+unrealized_pnl_history arrays. Each stores [timestamp, rupee value] only when the
+value changes during advance. Empty history means zero; values carry forward.
 See [the Starlark API reference](spec/starlark-api.md) for functions, semantics,
 and complete strategy examples.
 

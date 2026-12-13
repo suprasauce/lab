@@ -57,20 +57,18 @@ that particular minute has no market data. For each minute T:
 2. Clear each position's old candle. Load the current candle for open positions.
 3. Mark open positions using their retained previous candle's Close **only if**
    that candle ends exactly at T. Update the current unrealized P&L value.
-4. Append a P&L snapshot to each open position, retaining its mark during gaps.
-   Append one final snapshot for positions closed since their last recorded point;
-   skip already-recorded closed positions.
+4. Append independently to realized/unrealized histories only when each value
+   changes. Empty histories represent zero; missing marks do not create duplicates.
 5. Call the supplied function with ctx. Trades execute immediately, in script order.
 
 At 15:30, steps 1-4 run once more without a callback. A current 15:30 candle might
 be loaded internally, but no strategy can trade from a 15:30 callback. There are
 no callbacks outside session hours. A data gap does not pause the clock.
 
-Each position's history begins at the advance after its first trade. A trade during
-step 5 affects the next advance's snapshot; it does not add a history point itself.
-After a full close, append one final point, then stop until reopening. No history
-is recorded before a position exists; there is no simulation-level history.
-See [results](results.md) for the compact pnl_history array format. This history
+A trade during step 5 affects the next advance's history, not history immediately.
+A full close records zero unrealized only if it changed. No forced first/final zero
+points exist. Reopening retains both histories; there is no simulation-level history.
+See [results](results.md) for the compact realized_pnl_history and unrealized_pnl_history array format. This history
 is not exposed to the strategy through position snapshots.
 
 ## Context attributes and state

@@ -124,10 +124,7 @@ func (e *Execution) advance(at time.Time) error {
 		position.Candle = nil
 		if position.Quantity == 0 {
 			position.UnrealizedPnL = 0
-			// Record a close once, at the advance after its latest trade.
-			if history := position.PnLHistory; len(history) > 0 && position.Trades[len(position.Trades)-1].Timestamp.Before(history[len(history)-1].Timestamp) {
-				continue
-			}
+
 		} else {
 			candle, err := e.GetCandle(position.TradingSymbol)
 			if err != nil {
@@ -142,9 +139,8 @@ func (e *Execution) advance(at time.Time) error {
 				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 			}
 		}
-		position.PnLHistory = append(position.PnLHistory, models.PnLPoint{
-			Timestamp: at, RealizedPnL: position.RealizedPnL, UnrealizedPnL: position.UnrealizedPnL,
-		})
+		position.RealizedPnLHistory = appendPnLChange(position.RealizedPnLHistory, at, position.RealizedPnL)
+		position.UnrealizedPnLHistory = appendPnLChange(position.UnrealizedPnLHistory, at, position.UnrealizedPnL)
 	}
 	return nil
 }
@@ -211,4 +207,16 @@ func (e *Execution) instrumentCandles(instrument *instrument, start, end time.Ti
 		return e.repo.GetUnderlyingCandles(e.ctx, instrument.Underlying.ID, start, end, models.Timeframe1m)
 	}
 	return e.repo.GetOptionCandles(e.ctx, instrument.Contract.ID, start, end.Add(-time.Microsecond), models.Timeframe1m)
+}
+
+// Empty history represents zero. All changes in one callback are sampled together.
+func appendPnLChange(history []models.PnLPoint, at time.Time, value models.Price) []models.PnLPoint {
+	previous := models.Price(0)
+	if len(history) > 0 {
+		previous = history[len(history)-1].Value
+	}
+	if value != previous {
+		history = append(history, models.PnLPoint{Timestamp: at, Value: value})
+	}
+	return history
 }

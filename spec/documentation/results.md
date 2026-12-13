@@ -40,18 +40,8 @@ contains positions; each position contains trades:
               "quantity": -1
             }
           ],
-          "pnl_history": [
-            [
-              "2026-01-01T09:31:00+05:30",
-              0.0,
-              10.0
-            ],
-            [
-              "2026-01-01T09:32:00+05:30",
-              20.0,
-              0.0
-            ]
-          ]
+          "realized_pnl_history": [["2026-01-01T09:32:00+05:30", 20.00]],
+          "unrealized_pnl_history": [["2026-01-01T09:31:00+05:30", 10.00], ["2026-01-01T09:32:00+05:30", 0.00]]
         }
       ]
     }
@@ -85,7 +75,7 @@ simulate calls returns {"simulations":[]}. IDs restart for each backtest.
 | realized_pnl | number | Cumulative realized rupee P&L across closes and reopens. |
 | unrealized_pnl | number | Latest internal completed-candle mark in rupees; zero when closed. |
 | trades | array of trade records | All executions belonging to this position; [] when empty. |
-| pnl_history | array of arrays | Position snapshots: [timestamp, realized_pnl, unrealized_pnl]; [] when empty. |
+| realized_pnl_history, unrealized_pnl_history | array of arrays | Change-only [timestamp, value] histories in rupees; [] means zero. |
 
 One record per traded symbol per simulation, including closed positions. Missing
 completed candles can leave unrealized_pnl stale. There is no automatic liquidation
@@ -93,40 +83,24 @@ or assumed expiry settlement. Use the parent simulation's id; it is not repeated
 on positions or trades in result output. The Starlark position snapshot still
 exposes simulation_id; see [trading](trading.md).
 
-## Position P&L history: simulations[].positions[].pnl_history
+## Position P&L histories
 
-```json
-{
-  "pnl_history": [
-    ["2026-01-01T09:31:00+05:30", 0.00, 10.00],
-    ["2026-01-01T09:32:00+05:30", 20.00, -5.00]
-  ]
-}
-```
+Each position has `realized_pnl_history` and `unrealized_pnl_history`.
+Each point is `[timestamp, value]`: RFC3339 IST time and rupee P&L.
+Both are change-only arrays; an empty array means zero. Carry each value forward
+until its next change. Initial zeros are omitted; transitions back to zero are
+recorded normally. No artificial final endpoint is appended.
 
-Each point has exactly three elements, in fixed order: RFC3339 IST timestamp,
-this position's cumulative realized rupee P&L, then its unrealized rupee P&L.
-Points preserve advance order. An empty history is [], not null. There are no
-per-point object keys and no simulation-level history in new results.
-
-During advance(), before the callback, each open position records one point after
-its completed-candle mark is updated. No points exist before the position's first
-trade. Missing completed candles retain the prior unrealized mark and still record
-a point. Trades execute immediately but never append history themselves.
-
-A full close is captured once at the next advance: cumulative realized P&L and
-zero unrealized P&L, even if no option candle exists. Later advances skip that
-closed position. Reopening the same symbol resumes the same history and cumulative
-realized P&L, leaving a gap for its closed period. If a position opens and closes
-within a single callback, the next advance still records its final point. Multiple
-trades within one minute are represented by the next snapshot, not separate points.
-
-The final 15:30 advance can record an open mark or pending final close without a
-callback. Skipped trading days have no advances or points. An open position's
-retained unrealized mark can be stale when completed candle data is missing.
-History is not exposed to Starlark position snapshots. Independent positions and
-simulations do not share history. Consumers aggregating sparse histories must
-account for closed-period gaps and retained cumulative realized P&L.
+Histories are sampled during advance(), before the callback, after completed-candle
+marking. Realized values are cumulative; unrealized values use the completed
+minute's Close. Missing candles retain the prior mark and add no duplicate point.
+Trades update accounting immediately but do not append history. Multiple trades
+in a callback produce at most one change per history at the next advance.
+Closing sets unrealized to zero; reopening reuses the same histories. Zero-profit
+round trips can leave both histories empty. Final 15:30 advance uses the same rule.
+Histories are not exposed to scripts. To reconstruct total P&L, merge timestamps
+and add the latest realized and unrealized values at or before each time, defaulting
+each to zero. Existing saved backtests keep their original JSON structure.
 
 ## Nested trade record: simulations[].positions[].trades[]
 
