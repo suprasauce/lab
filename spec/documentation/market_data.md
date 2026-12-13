@@ -3,8 +3,10 @@
 Topic: `market_data`. The callback passed to ctx.simulate receives ctx, not an
 instrument candle. Each callback represents one minute in Asia/Kolkata.
 
-See [data availability](data_availability.md) for stored underlyings, historical
-date ranges, and the distinction between range boundaries and complete coverage.
+Before choosing instruments or dates, call the MCP tool
+`get_available_instruments()` for current database coverage. Range boundaries
+do not guarantee every candle exists. Known contracts can have zero candles or
+missing minutes; no data is fetched automatically during a backtest.
 
 ## ctx.get_candle(tradingsymbol) -> candle or None
 

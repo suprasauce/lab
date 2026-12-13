@@ -2,6 +2,27 @@
 
 Transport: Streamable HTTP at `http://localhost:8080/mcp`.
 
+## get_available_instruments
+
+No arguments. Read current PostgreSQL instrument coverage before choosing backtest
+dates. Returns `instruments`, each with `symbol`, `available_from`, `available_to`,
+and `options`. Outer ranges are stored 1-minute underlying candle dates in IST;
+each options entry has `type` (MONTHLY or WEEKLY) and a range of expiry dates
+marked `option_chain_fetched=true`. These are different kinds of ranges.
+
+Example shape (illustrative dates):
+
+```json
+{"instruments":[{"symbol":"NIFTY","available_from":"2018-12-17","available_to":"2026-12-08","options":[{"type":"MONTHLY","available_from":"2019-01-31","available_to":"2026-11-23"},{"type":"WEEKLY","available_from":"2019-02-14","available_to":"2026-12-08"}]}]}
+```
+
+Only underlyings with stored 1-minute candles are included, with non-null date
+ranges. Options is `[]` if no expiry is marked fetched; no eligible instruments returns
+`{"instruments":[]}`. Sorted by symbol, then option expiry type. Ranges do not
+guarantee every minute/contract exists or that there are no unfetched expiries
+between boundaries. No timeframe fields, individual contracts, or external
+ingestion. Database failures produce a tool error without internal details.
+
 ## submit_backtest
 
 Submit a Starlark strategy for asynchronous execution by the existing worker.
@@ -139,7 +160,7 @@ Read one chapter of Lab's strategy programming guide before creating or modifyin
 a script. Start with overview, then retrieve the relevant reference chapters.
 
 Optional `topic: str` defaults to `"overview"` when omitted. Topic names are
-case-sensitive: overview, language, lifecycle, market_data, data_availability, trading, option_chain,
+case-sensitive: overview, language, lifecycle, market_data, trading, option_chain,
 results, research_guidelines, examples. No other arguments are accepted.
 
 ```json

@@ -1,5 +1,25 @@
 package repository
 
+const QueryGetAvailableInstruments = `
+ WITH candles AS (
+   SELECT underlying_id,
+          (MIN(start_time) AT TIME ZONE 'Asia/Kolkata')::date AS available_from,
+          (MAX(start_time) AT TIME ZONE 'Asia/Kolkata')::date AS available_to
+   FROM lab.underlying_candles WHERE timeframe = '1m' GROUP BY underlying_id
+ ), options AS (
+   SELECT underlying_id, expiry_type, MIN(expiry_date) AS available_from,
+          MAX(expiry_date) AS available_to
+   FROM lab.option_expiry WHERE option_chain_fetched = TRUE
+   GROUP BY underlying_id, expiry_type
+ )
+ SELECT u.symbol, c.available_from, c.available_to, o.expiry_type,
+        o.available_from, o.available_to
+ FROM lab.underlyings u
+ JOIN candles c ON c.underlying_id = u.id
+ LEFT JOIN options o ON o.underlying_id = u.id
+ ORDER BY u.symbol, o.expiry_type;
+`
+
 const queryGetExpiry = `
 	WITH expiries AS (
 		SELECT e.expiry_date, ROW_NUMBER() OVER (ORDER BY e.expiry_date) AS ordinal

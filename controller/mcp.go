@@ -15,6 +15,7 @@ func NewMCPHandler(repo *repository.Repository, pool *worker.WorkerPool, userID 
 	server := mcp.NewServer(&mcp.Implementation{Name: "lab", Version: "0.1.0"}, nil)
 	registerSubmitBacktest(server, repo, pool, userID, logger)
 	registerGetDocumentation(server)
+	registerGetAvailableInstruments(server, repo, logger)
 	registerGetBacktestStatus(server, repo, userID, logger)
 	registerGetBacktestScript(server, repo, userID, logger)
 	registerQueryBacktestResults(server, repo, userID, logger)

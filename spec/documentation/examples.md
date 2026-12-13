@@ -148,7 +148,7 @@ session's complete final bar then. EMA uses completed bars; execution uses the
 current minute's option Opens. Stored chain availability is still required:
 `option_chain_fetched=false` raises an error, rather than skipping that expiry.
 The helper examines at most three upcoming expiry rows. See
-[data availability](data_availability.md) before choosing dates.
+the MCP tool `get_available_instruments()` before choosing dates.
 
 ```python
 def run(ctx):

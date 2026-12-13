@@ -91,6 +91,9 @@ Select a trading symbol, callback-only. All parameters required:
 
 First requires a matching expiry with option_chain_fetched=true. Missing expiry
 or false flag raises "option chain not available", even if some contracts exist.
+The flag records ingestion completion, not uninterrupted coverage: a stored
+contract can have zero candles. Historical ingestion requests expiry minus 45
+calendar days through expiry inclusive; do not assume option data beyond 45 DTE.
 Then selects using the **current minute's** data, without prior/later substitution.
 It returns a symbol string, not a contract or candle. None means no suitable
 current data/contract under the rules below. Fetch/check its candle separately.
