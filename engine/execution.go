@@ -139,8 +139,7 @@ func (e *Execution) advance(at time.Time) error {
 				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * instrument.multiplier()
 			}
 		}
-		position.RealizedPnLHistory = appendPnLChange(position.RealizedPnLHistory, at, position.RealizedPnL)
-		position.UnrealizedPnLHistory = appendPnLChange(position.UnrealizedPnLHistory, at, position.UnrealizedPnL)
+		position.PnLHistory = appendPnLChange(position.PnLHistory, at, position.RealizedPnL, position.UnrealizedPnL)
 	}
 	return nil
 }
@@ -210,13 +209,13 @@ func (e *Execution) instrumentCandles(instrument *instrument, start, end time.Ti
 }
 
 // Empty history represents zero. All changes in one callback are sampled together.
-func appendPnLChange(history []models.PnLPoint, at time.Time, value models.Price) []models.PnLPoint {
-	previous := models.Price(0)
+func appendPnLChange(history []models.PnLPoint, at time.Time, realized, unrealized models.Price) []models.PnLPoint {
+	previous := models.PnLPoint{}
 	if len(history) > 0 {
-		previous = history[len(history)-1].Value
+		previous = history[len(history)-1]
 	}
-	if value != previous {
-		history = append(history, models.PnLPoint{Timestamp: at, Value: value})
+	if realized != previous.RealizedPnL || unrealized != previous.UnrealizedPnL {
+		history = append(history, models.PnLPoint{Timestamp: at, RealizedPnL: realized, UnrealizedPnL: unrealized})
 	}
 	return history
 }

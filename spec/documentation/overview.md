@@ -20,7 +20,7 @@ backtest dates; it returns current stored coverage rather than a static snapshot
 | `market_data` | [Market data](market_data.md) | Reading OHLC, handling missing candles, or using EMA. |
 | `trading` | [Trading](trading.md) | Sizing trades, choosing prices, inspecting positions, or calculating P&L. |
 | `option_chain` | [Option chain](option_chain.md) | Finding expiries and selecting option contracts. |
-| `results` | [Results](results.md) | Nested trades, final position P&L, and per-position realized_pnl_history and unrealized_pnl_history arrays. |
+| `results` | [Results](results.md) | Nested trades, final position P&L, and per-position pnl_history arrays. |
 | `research_guidelines` | [Research guidelines](research_guidelines.md) | Keeping initial analysis concise and offering deeper exploration on request. |
 | `examples` | [Examples](examples.md) | Adapting complete monthly or intraday strategies. |
 

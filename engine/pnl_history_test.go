@@ -25,36 +25,36 @@ func TestPnLHistoryChangesOnly(t *testing.T) {
 	p := e.Positions[0]
 	p.Candle.Close = 10000
 	advance(16)
-	if len(p.RealizedPnLHistory) != 0 || len(p.UnrealizedPnLHistory) != 0 {
+	if len(p.PnLHistory) != 0 {
 		t.Fatal("initial zeros recorded")
 	}
 	p.Candle.Close = 11000
 	advance(17)
-	if p.UnrealizedPnLHistory[0].Value != 2000 {
+	if p.PnLHistory[0].UnrealizedPnL != 2000 {
 		t.Fatal("incorrect mark")
 	}
 	trade(-1, 12000)
 	trade(-1, 13000)
-	if len(p.RealizedPnLHistory) != 0 {
+	if len(p.PnLHistory) != 1 {
 		t.Fatal("trade recorded history before advance")
 	}
 	advance(18)
 	advance(19)
-	if len(p.RealizedPnLHistory) != 1 || p.RealizedPnLHistory[0].Value != 5000 || p.RealizedPnLHistory[0].Timestamp != marketTime(9, 18) {
+	if len(p.PnLHistory) != 2 || p.PnLHistory[1].RealizedPnL != 5000 || p.PnLHistory[1].Timestamp != marketTime(9, 18) {
 		t.Fatal("partial closes not combined")
 	}
-	if len(p.UnrealizedPnLHistory) != 2 || p.UnrealizedPnLHistory[1].Value != 0 {
+	if len(p.PnLHistory) != 2 || p.PnLHistory[1].UnrealizedPnL != 0 {
 		t.Fatal("zero transition not recorded")
 	}
 	trade(1, 10000)
 	p.Candle = &models.Candle{Timestamp: marketTime(9, 19), Close: 11000}
 	advance(20)
-	if len(e.Positions) != 1 || len(p.UnrealizedPnLHistory) != 3 {
+	if len(e.Positions) != 1 || len(p.PnLHistory) != 3 {
 		t.Fatal("reopening reset history")
 	}
 	trade(-1, 5000)
 	advance(21)
-	if len(p.RealizedPnLHistory) != 2 || p.RealizedPnLHistory[1].Value != 0 {
+	if len(p.PnLHistory) != 4 || p.PnLHistory[3].RealizedPnL != 0 {
 		t.Fatal("realized return to zero missing")
 	}
 }
@@ -71,7 +71,7 @@ func TestPnLHistoryMissingCandlesRetainsMarkWithoutDuplicate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(p.UnrealizedPnLHistory) != 1 || p.UnrealizedPnLHistory[0].Value != 1000 {
+	if len(p.PnLHistory) != 1 || p.PnLHistory[0].UnrealizedPnL != 1000 {
 		t.Fatal("unchanged mark duplicated")
 	}
 	other := newExecution(e.ctx, e.repo, "2")
@@ -94,7 +94,7 @@ func TestPnLZeroRoundTripHasNoHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := e.Positions[0]
-	if len(p.RealizedPnLHistory) != 0 || len(p.UnrealizedPnLHistory) != 0 {
+	if len(p.PnLHistory) != 0 {
 		t.Fatal("zero recorded")
 	}
 }

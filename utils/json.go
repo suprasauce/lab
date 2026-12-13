@@ -18,14 +18,13 @@ type backtestTrade struct {
 }
 
 type backtestPosition struct {
-	TradingSymbol        string          `json:"tradingsymbol"`
-	Quantity             int64           `json:"quantity"`
-	AveragePrice         json.Number     `json:"average_price"`
-	RealizedPnL          json.Number     `json:"realized_pnl"`
-	UnrealizedPnL        json.Number     `json:"unrealized_pnl"`
-	RealizedPnLHistory   [][2]any        `json:"realized_pnl_history"`
-	UnrealizedPnLHistory [][2]any        `json:"unrealized_pnl_history"`
-	Trades               []backtestTrade `json:"trades"`
+	TradingSymbol string          `json:"tradingsymbol"`
+	Quantity      int64           `json:"quantity"`
+	AveragePrice  json.Number     `json:"average_price"`
+	RealizedPnL   json.Number     `json:"realized_pnl"`
+	UnrealizedPnL json.Number     `json:"unrealized_pnl"`
+	PnLHistory    [][3]any        `json:"pnl_history"`
+	Trades        []backtestTrade `json:"trades"`
 }
 
 type backtestSimulation struct {
@@ -66,11 +65,10 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 			entry.Positions = append(entry.Positions, backtestPosition{
 				TradingSymbol: position.TradingSymbol,
 				Quantity:      position.Quantity, AveragePrice: json.Number(formatPrice(position.AveragePrice)),
-				RealizedPnL:          json.Number(formatPrice(position.RealizedPnL)),
-				UnrealizedPnL:        json.Number(formatPrice(position.UnrealizedPnL)),
-				RealizedPnLHistory:   marshalPnLHistory(position.RealizedPnLHistory, location),
-				UnrealizedPnLHistory: marshalPnLHistory(position.UnrealizedPnLHistory, location),
-				Trades:               trades,
+				RealizedPnL:   json.Number(formatPrice(position.RealizedPnL)),
+				UnrealizedPnL: json.Number(formatPrice(position.UnrealizedPnL)),
+				PnLHistory:    marshalPnLHistory(position.PnLHistory, location),
+				Trades:        trades,
 			})
 		}
 		output.Simulations = append(output.Simulations, entry)
@@ -80,10 +78,10 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 
 func formatPrice(price models.Price) string { return big.NewRat(int64(price), 100).FloatString(2) }
 
-func marshalPnLHistory(history []models.PnLPoint, location *time.Location) [][2]any {
-	output := make([][2]any, 0, len(history))
+func marshalPnLHistory(history []models.PnLPoint, location *time.Location) [][3]any {
+	output := make([][3]any, 0, len(history))
 	for _, point := range history {
-		output = append(output, [2]any{point.Timestamp.In(location).Format(time.RFC3339), json.Number(formatPrice(point.Value))})
+		output = append(output, [3]any{point.Timestamp.In(location).Format(time.RFC3339), json.Number(formatPrice(point.RealizedPnL)), json.Number(formatPrice(point.UnrealizedPnL))})
 	}
 	return output
 }

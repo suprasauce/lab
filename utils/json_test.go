@@ -25,9 +25,9 @@ func TestMarshalBacktestResult(t *testing.T) {
 	result := backtestResult()
 	result.Executions[0].Positions[0].UnrealizedPnL = -12345
 	// History uses the same rupee precision as the final scalar values.
-	result.Executions[0].Positions[0].RealizedPnLHistory = []models.PnLPoint{{
-		Timestamp: result.Executions[0].Positions[0].Trades[0].Timestamp,
-		Value:     352125,
+	result.Executions[0].Positions[0].PnLHistory = []models.PnLPoint{{
+		Timestamp:   result.Executions[0].Positions[0].Trades[0].Timestamp,
+		RealizedPnL: 352125,
 	}}
 	payload, err := MarshalBacktestResult(result)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 		t.Fatalf("incorrect result: %s", payload)
 	}
 	position := output.Simulations[0].Positions[0]
-	if len(position) != 8 || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
+	if len(position) != 7 || position["quantity"] != json.Number("1") || position["average_price"] != json.Number("0.29") || position["realized_pnl"] != json.Number("3521.25") || position["unrealized_pnl"] != json.Number("-123.45") {
 		t.Fatalf("incorrect position: %v", position)
 	}
 	if _, exists := position["simulation_id"]; exists {
@@ -76,7 +76,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 	}
 }
 
-func TestMarshalPositionRealizedPnLHistory(t *testing.T) {
+func TestMarshalPositionPnLHistory(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		history []models.PnLPoint
@@ -87,16 +87,16 @@ func TestMarshalPositionRealizedPnLHistory(t *testing.T) {
 		{
 			name: "ordered array points with exact paise and IST timestamps",
 			history: []models.PnLPoint{
-				{Timestamp: time.Date(2026, 1, 1, 3, 50, 0, 0, time.UTC), Value: 352125},
-				{Timestamp: time.Date(2026, 1, 1, 9, 21, 0, 0, time.FixedZone("IST", 19800)), Value: math.MaxInt64},
+				{Timestamp: time.Date(2026, 1, 1, 3, 50, 0, 0, time.UTC), RealizedPnL: 352125},
+				{Timestamp: time.Date(2026, 1, 1, 9, 21, 0, 0, time.FixedZone("IST", 19800)), RealizedPnL: math.MaxInt64},
 			},
-			want: `[["2026-01-01T09:20:00+05:30",3521.25],["2026-01-01T09:21:00+05:30",92233720368547758.07]]`,
+			want: `[["2026-01-01T09:20:00+05:30",3521.25,0.00],["2026-01-01T09:21:00+05:30",92233720368547758.07,0.00]]`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			result := backtestResult()
 			position := result.Executions[0].Positions[0]
-			position.RealizedPnLHistory = tt.history
+			position.PnLHistory = tt.history
 			before := append([]models.PnLPoint(nil), tt.history...)
 			payload, err := MarshalBacktestResult(result)
 			if err != nil {
@@ -105,7 +105,7 @@ func TestMarshalPositionRealizedPnLHistory(t *testing.T) {
 			var output struct {
 				Simulations []struct {
 					Positions []struct {
-						History json.RawMessage `json:"realized_pnl_history"`
+						History json.RawMessage `json:"pnl_history"`
 					} `json:"positions"`
 				} `json:"simulations"`
 			}
@@ -116,7 +116,7 @@ func TestMarshalPositionRealizedPnLHistory(t *testing.T) {
 				t.Fatalf("history=%s; want=%s", output.Simulations[0].Positions[0].History, tt.want)
 			}
 			for i, point := range before {
-				if point != position.RealizedPnLHistory[i] {
+				if point != position.PnLHistory[i] {
 					t.Fatal("serialization mutated engine history")
 				}
 			}
@@ -155,7 +155,7 @@ func TestResultsPreserveSeparateSimulations(t *testing.T) {
 		}},
 	}})
 	for i, position := range []*models.Position{result.Executions[0].Positions[0], result.Executions[0].Positions[1], result.Executions[1].Positions[0]} {
-		position.RealizedPnLHistory = []models.PnLPoint{{Timestamp: time.Date(2026, 1, 1, 9, 16, 0, 0, time.UTC), Value: models.Price((i + 1) * 100)}}
+		position.PnLHistory = []models.PnLPoint{{Timestamp: time.Date(2026, 1, 1, 9, 16, 0, 0, time.UTC), RealizedPnL: models.Price((i + 1) * 100)}}
 	}
 	payload, err := MarshalBacktestResult(result)
 	if err != nil {
@@ -175,7 +175,7 @@ func TestResultsPreserveSeparateSimulations(t *testing.T) {
 		t.Fatalf("incorrect totals or identity: %s", payload)
 	}
 	for i, position := range []backtestPosition{first[0], first[1], second[0]} {
-		if len(position.RealizedPnLHistory) != 1 || position.RealizedPnLHistory[0][1] != float64(i+1) {
+		if len(position.PnLHistory) != 1 || position.PnLHistory[0][1] != float64(i+1) {
 			t.Fatal("serialization mixed position histories")
 		}
 	}

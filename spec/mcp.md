@@ -133,10 +133,10 @@ and presentation guidance; no fixed response template is required.
 
 Queries do not change stored results. Older JSON formats remain unchanged.
 Read get_documentation(topic="results") for the current simulation/position/trade
-structure and history semantics. Each position has separate `realized_pnl_history`
-and `unrealized_pnl_history` arrays of [timestamp, value] in rupees. Each records
-only changes at advance; empty means zero and values carry forward. Merge their
-timestamps to reconstruct total P&L. Older stored formats are not migrated.
+structure and history semantics. Each position has `pnl_history` containing
+[timestamp, cumulative_realized_pnl, unrealized_pnl] in rupees. Append only when
+either value changes at advance; empty means zero. Carry both values forward
+and add them for total P&L. Older stored formats are not migrated.
 Request only necessary fields or aggregates.
 
 The query operation has a five-second context timeout and limits output to 1000
