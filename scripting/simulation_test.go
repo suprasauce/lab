@@ -4,67 +4,78 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"go.starlark.net/starlark"
-	"optionsbacktest/engine"
 )
 
 func TestScriptControlsSynchronousExpiryOrder(t *testing.T) {
 	f := newFixture(t)
 	script, err := LoadSource("simulation.star", `
 def run(ctx):
-    print("run")
-    expiries = ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")
+    events = []
+    expiries = options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")
     if [(e.date, e.underlying) for e in expiries] != [("2026-09-29", "NIFTY"), ("2026-10-27", "NIFTY")]:
         fail("incorrect expiries")
     for expiry in reversed(expiries):
-        print("start " + expiry.date)
-        ctx.clear_state()
+        events.append("start " + expiry.date)
+        ctx.state.clear()
+        ctx.state["events"] = events
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+        simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
         if "visited" not in ctx.state:
             fail("simulate returned before callbacks")
-        print("done " + expiry.date)
+        events.append("done " + expiry.date)
+    if events != ["start 2026-10-27", "tick 2026-10-27", "done 2026-10-27",
+                  "start 2026-09-29", "tick 2026-09-29", "done 2026-09-29"]:
+        fail("unexpected simulation order", events)
 
 def on_candle(ctx):
     if "expiry" not in ctx.state:
         fail("state was cleared automatically")
     if "visited" not in ctx.state:
+        ctx.state["events"].append("tick " + ctx.state["expiry"].date)
         ctx.state["visited"] = True
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var messages []string
-	script.thread.Print = func(_ *starlark.Thread, message string) { messages = append(messages, message) }
-	result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
+	result, err := script.Run(context.Background(), f.engine)
 	if err != nil {
 		t.Fatal(err)
-	}
-	// Callback prints use their own thread; completion checks in run prove
-	// that callbacks finished synchronously with script-managed state resets.
-	want := "run|start 2026-10-27|done 2026-10-27|start 2026-09-29|done 2026-09-29"
-	if strings.Join(messages, "|") != want {
-		t.Fatalf("messages: %v", messages)
 	}
 	if len(result.Executions) != 2 {
 		t.Fatalf("result: %+v", result)
 	}
 }
 
+func TestSimulateUnavailableDuringLoad(t *testing.T) {
+	_, err := LoadSource("load.star", `
+def trade(ctx):
+    pass
+
+simulate("2026-08-15", "2026-08-15", on_candle=trade)
+
+def run(ctx):
+    pass
+`)
+	if err == nil || !strings.Contains(err.Error(), "simulate is only available during run") {
+		t.Fatalf("unexpected load error: %v", err)
+	}
+}
+
 func TestSimulationAPIErrors(t *testing.T) {
 	for _, tt := range []struct{ name, body, callback, want string }{
-		{"missing callback", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29")`, "pass", "on_candle"},
-		{"invalid callback", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=123)`, "pass", "on_candle"},
-		{"invalid start", `ctx.get_expiries(underlying="NIFTY", start="bad", end="2026-10-31")`, "pass", "start:"},
-		{"invalid end", `ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="bad")`, "pass", "end:"},
-		{"reversed range", `ctx.get_expiries(underlying="NIFTY", start="2026-10-31", end="2026-09-01")`, "pass", "must not be after"},
-		{"invalid simulation start", `ctx.simulate(start_date="bad", end_date="2026-09-29", on_candle=on_candle)`, "pass", "start_date:"},
-		{"invalid simulation end", `ctx.simulate(start_date="2026-08-15", end_date="bad", on_candle=on_candle)`, "pass", "end_date:"},
-		{"reversed simulation range", `ctx.simulate(start_date="2026-09-29", end_date="2026-08-15", on_candle=on_candle)`, "pass", "must not be after"},
-		{"callback failure", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `fail("callback failed")`, "callback failed"},
-		{"nested simulation", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `ctx.simulate(None)`, "simulate is only available during run outside a simulation"},
-		{"late discovery", `ctx.simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")`, "get_expiries is only available during run outside a simulation"},
+		{"removed context method", `ctx.simulate("2026-08-15", "2026-08-15", on_candle=on_candle)`, "pass", "no .simulate"},
+		{"missing callback", `simulate(start_date="2026-08-15", end_date="2026-09-29")`, "pass", "on_candle"},
+		{"invalid callback", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=123)`, "pass", "on_candle"},
+		{"invalid start", `options.get_expiries(underlying="NIFTY", start="bad", end="2026-10-31")`, "pass", "start:"},
+		{"invalid end", `options.get_expiries(underlying="NIFTY", start="2026-09-01", end="bad")`, "pass", "end:"},
+		{"reversed range", `options.get_expiries(underlying="NIFTY", start="2026-10-31", end="2026-09-01")`, "pass", "must not be after"},
+		{"invalid simulation start", `simulate(start_date="bad", end_date="2026-09-29", on_candle=on_candle)`, "pass", "start_date:"},
+		{"invalid simulation end", `simulate(start_date="2026-08-15", end_date="bad", on_candle=on_candle)`, "pass", "end_date:"},
+		{"reversed simulation range", `simulate(start_date="2026-09-29", end_date="2026-08-15", on_candle=on_candle)`, "pass", "must not be after"},
+		{"callback failure", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `fail("callback failed")`, "callback failed"},
+		{"nested simulation", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `simulate("2026-08-15", "2026-08-15", on_candle=on_candle)`, "simulate is only available during run outside a simulation"},
+		{"late discovery", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")`, "get_expiries is only available during run outside a simulation"},
+		{"early symbol selection", `options.get_trading_symbol("NIFTY", "2026-01-27", "PE", options.filter("offset", 2))`, "pass", "options.get_trading_symbol is only available during on_candle"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -73,7 +84,7 @@ func TestSimulationAPIErrors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = script.Run(context.Background(), engine.NewEngine(f.repo))
+			_, err = script.Run(context.Background(), f.engine)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error %v, want %s", err, tt.want)
 			}
@@ -88,7 +99,7 @@ func TestEmptyExpiryDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
+	result, err := script.Run(context.Background(), f.engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +114,14 @@ def run(ctx):
     if len(ctx.state) != 0:
         fail("new backtest inherited script state")
     ctx.state["expiry_count"] = 0
-    for expiry in ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
+    for expiry in options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+        simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
     if ctx.state["expiry_count"] != 2:
         fail("state did not persist across expiries")
 
 def on_candle(ctx):
-    if ctx.state["expiry"].get_dte(ctx.date) == 45 and ctx.time == "09:15":
+    if ctx.state["expiry"].get_dte(ctx.tick_date) == 45 and ctx.tick_time == "09:15":
         ctx.state["expiry_count"] += 1
 `)
 	if err != nil {
@@ -118,25 +129,40 @@ def on_candle(ctx):
 	}
 	for run := 0; run < 2; run++ {
 		f := newFixture(t)
-		if _, err := script.Run(context.Background(), engine.NewEngine(f.repo)); err != nil {
+		if _, err := script.Run(context.Background(), f.engine); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func TestClearStateClearsExistingDictionary(t *testing.T) {
-	c := &strategyContext{state: starlark.NewDict(0)}
-	globals := starlark.StringDict{"ctx": c}
-	_, err := starlark.ExecFile(&starlark.Thread{Name: "clear-state"}, "clear.star", `
-def check(ctx):
+func TestStateClearInRunAndCallback(t *testing.T) {
+	script, err := LoadSource("clear.star", `
+def run(ctx):
+    if "clear_state" in dir(ctx) or hasattr(ctx, "clear_state"):
+        fail("ctx.clear_state is still exposed")
     saved = ctx.state
     ctx.state["temporary"] = {"nested": [1, 2]}
-    ctx.clear_state()
-    if len(ctx.state) != 0 or len(saved) != 0:
-        fail("state was not cleared in place")
-check(ctx)
-`, globals)
+    ctx.state.clear()
+    if saved or ctx.state:
+        fail("run did not clear state in place")
+
+    saved["pending"] = True
+    simulate("2026-08-15", "2026-08-15", on_candle=trade)
+    if saved != {"cleared": True}:
+        fail("callback did not update the original dictionary")
+
+def trade(ctx):
+    if ctx.tick_time == "09:15":
+        if not ctx.state["pending"]:
+            fail("callback did not receive the original dictionary")
+        ctx.state.clear()
+        ctx.state["cleared"] = True
+`)
 	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	if _, err := script.Run(context.Background(), f.engine); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -144,9 +170,9 @@ check(ctx)
 func TestSimulationIDsRestartPerBacktest(t *testing.T) {
 	script, err := LoadSource("ids.star", `
 def run(ctx):
-    expiry = ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")[0]
-    ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
-    ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+    expiry = options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")[0]
+    simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+    simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 
 def on_candle(ctx):
     pass
@@ -156,7 +182,7 @@ def on_candle(ctx):
 	}
 	for run := 0; run < 2; run++ {
 		f := newFixture(t)
-		result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
+		result, err := script.Run(context.Background(), f.engine)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,28 +192,39 @@ def on_candle(ctx):
 	}
 }
 
-func TestSimulateDateRangeWithoutExpiryDiscovery(t *testing.T) {
-	f := newFixture(t)
+func TestSimulateFromHelperAcrossConcurrentBacktests(t *testing.T) {
 	script, err := LoadSource("range.star", `
 def run(ctx):
+    if "simulate" in dir(ctx):
+        fail("simulate still listed on ctx")
     ctx.state["ticks"] = 0
-    ctx.simulate(start_date="2026-08-15", end_date="2026-08-15", on_candle=on_candle)
+    if simulate_day("2026-08-15") != None:
+        fail("expected simulate to return None")
     if ctx.state["ticks"] != 375:
         fail("expected one full session")
 
+def simulate_day(day):
+    return simulate(day, day, on_candle=on_candle)
+
 def on_candle(ctx):
-    if ctx.date != "2026-08-15":
+    if ctx.tick_date != "2026-08-15":
         fail("outside requested range")
     ctx.state["ticks"] += 1
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Executions) != 1 {
-		t.Fatalf("executions: %d", len(result.Executions))
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			result, err := script.Run(context.Background(), f.engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Executions) != 1 || result.Executions[0].ID != "1" {
+				t.Fatalf("expected one independent simulation, got %+v", result.Executions)
+			}
+		})
 	}
 }

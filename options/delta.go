@@ -1,4 +1,4 @@
-package optionchain
+package options
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 
 var marketLocation = time.FixedZone("Asia/Kolkata", 5*60*60+30*60)
 
-func (s *OptionChainService) getSymbolByDelta(ctx context.Context, underlying string, expiry time.Time, optionType string, target float64, at time.Time, tolerance *float64) (string, error) {
+func (s *OptionsService) getSymbolByDelta(ctx context.Context, underlying string, expiry time.Time, optionType string, target float64, at time.Time, tolerance *float64) (string, error) {
 	if !finite(target) || target < 0.10 || target > 1 {
 		return "", fmt.Errorf("target delta must be between 0.10 and 1 inclusive")
 	}

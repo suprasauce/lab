@@ -1,4 +1,4 @@
-package optionchain
+package options
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 const strikeInterval models.Price = 50 * 100 // INR 50 in paise.
 const maxOffset = 40
 
-func (s *OptionChainService) getSymbolByOffset(ctx context.Context, underlying string, expiry time.Time, optionType string, value float64, at time.Time) (string, error) {
+func (s *OptionsService) getSymbolByOffset(ctx context.Context, underlying string, expiry time.Time, optionType string, value float64, at time.Time) (string, error) {
 	offset := int64(value)
 	if float64(offset) != value {
 		return "", fmt.Errorf("offset must be a whole number")

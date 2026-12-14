@@ -7,9 +7,10 @@ import (
 	"go.starlark.net/starlarkstruct"
 )
 
-func (c *strategyContext) getPositions(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if c.running || c.execution == nil {
-		return nil, fmt.Errorf("get_positions is only available during on_candle")
+func getPositions(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	c, ok := getStrategyContext(thread)
+	if !ok || c.running || c.execution == nil {
+		return nil, fmt.Errorf("%s is only available during on_candle", b.Name())
 	}
 	var tradingSymbol string
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "tradingsymbol", &tradingSymbol); err != nil {

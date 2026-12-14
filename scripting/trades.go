@@ -8,8 +8,9 @@ import (
 	"go.starlark.net/starlark"
 )
 
-func (c *strategyContext) placeTrade(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if c.running || c.execution == nil {
+func placeTrade(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	c, ok := getStrategyContext(thread)
+	if !ok || c.running || c.execution == nil {
 		return nil, fmt.Errorf("%s is only available during on_candle", b.Name())
 	}
 	var tradingSymbol string

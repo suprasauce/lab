@@ -9,6 +9,7 @@ import (
 
 	"optionsbacktest/chart"
 	"optionsbacktest/models"
+	"optionsbacktest/options"
 	"optionsbacktest/repository"
 )
 
@@ -20,16 +21,23 @@ type Execution struct {
 	instruments   map[string]*instrument
 	// candles indexes each requested instrument's current-day candles by timestamp.
 	// An empty inner map means the day was fetched but had no candles.
-	candles      map[string]map[time.Time]*models.Candle
-	Positions    []*models.Position
-	ChartService *chart.ChartService
-	ctx          context.Context
-	repo         *repository.Repository
+	candles   map[string]map[time.Time]*models.Candle
+	Positions []*models.Position
+	Chart     *chart.ChartService     `json:"-"`
+	Options   *options.OptionsService `json:"-"`
+	ctx       context.Context
+	repo      *repository.Repository
 }
 
 func newExecution(ctx context.Context, repo *repository.Repository, simulationID string) *Execution {
-	return &Execution{ID: simulationID, ctx: ctx, repo: repo, ChartService: chart.NewChartService(repo)}
+	e := &Execution{ID: simulationID, ctx: ctx, repo: repo}
+	e.Chart = chart.NewChartService(ctx, repo, e)
+	e.Options = options.NewOptionsService(ctx, repo, e)
+	return e
 }
+
+// Now returns the time of the current simulation tick.
+func (e *Execution) Now() time.Time { return e.Time }
 
 // PlaceTrade executes immediately at the script-supplied price in paise.
 func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price models.Price) (string, error) {

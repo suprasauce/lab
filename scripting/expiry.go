@@ -1,8 +1,6 @@
 package scripting
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,7 +14,45 @@ type expiryValue struct {
 	underlying string
 }
 
-func (c *strategyContext) getExpiry(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func getExpiries(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	c, ok := getStrategyContext(thread)
+	if !ok || !c.running {
+		return nil, fmt.Errorf("options.get_expiries is only available during run outside a simulation")
+	}
+	var underlying, start, end, expiryType string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "underlying", &underlying, "start", &start, "end", &end, "expiry_type?", &expiryType); err != nil {
+		return nil, err
+	}
+	expiryType = strings.ToUpper(expiryType)
+	if expiryType != "" && expiryType != "MONTHLY" && expiryType != "WEEKLY" {
+		return nil, fmt.Errorf("expiry_type %q is not supported: expected MONTHLY or WEEKLY", expiryType)
+	}
+	if underlying == "" {
+		return nil, fmt.Errorf("underlying must be nonempty")
+	}
+	startDate, err := time.Parse(time.DateOnly, start)
+	if err != nil {
+		return nil, fmt.Errorf("start: %w", err)
+	}
+	endDate, err := time.Parse(time.DateOnly, end)
+	if err != nil {
+		return nil, fmt.Errorf("end: %w", err)
+	}
+	if startDate.After(endDate) {
+		return nil, fmt.Errorf("start_date must not be after end date")
+	}
+	dates, err := c.engine.GetExpiries(c.ctx, underlying, startDate, endDate, expiryType)
+	if err != nil {
+		return nil, fmt.Errorf("get expiries: %w", err)
+	}
+	values := make([]starlark.Value, len(dates))
+	for i, date := range dates {
+		values[i] = &expiryValue{date: date, underlying: underlying}
+	}
+	return starlark.NewList(values), nil
+}
+
+func getExpiry(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var underlying, expiryType string
 	var offset int
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "underlying", &underlying, "expiry_type", &expiryType, "offset", &offset); err != nil {
@@ -29,17 +65,18 @@ func (c *strategyContext) getExpiry(_ *starlark.Thread, b *starlark.Builtin, arg
 	if expiryType != "MONTHLY" && expiryType != "WEEKLY" {
 		return nil, fmt.Errorf("expiry_type %q is not supported: expected MONTHLY or WEEKLY", expiryType)
 	}
-	if c.running || c.execution == nil {
-		return nil, fmt.Errorf("get_expiry is only available during on_candle")
+	c, ok := getStrategyContext(thread)
+	if !ok || c.running || c.execution == nil {
+		return nil, fmt.Errorf("options.get_expiry is only available during on_candle")
 	}
-	expiry, err := c.repo.GetExpiry(c.ctx, underlying, expiryType, c.execution.Time, offset)
-	if errors.Is(err, sql.ErrNoRows) {
-		return starlark.None, nil
-	}
+	expiry, err := c.execution.Options.GetExpiry(underlying, expiryType, offset)
 	if err != nil {
 		return nil, err
 	}
-	return &expiryValue{date: expiry, underlying: underlying}, nil
+	if expiry == nil {
+		return starlark.None, nil
+	}
+	return &expiryValue{date: *expiry, underlying: underlying}, nil
 }
 
 func (e *expiryValue) String() string {

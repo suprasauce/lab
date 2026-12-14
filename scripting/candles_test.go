@@ -4,38 +4,39 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"optionsbacktest/engine"
 )
 
 func TestCurrentCandleAndImmediatePriceExecution(t *testing.T) {
 	f := newFixture(t)
 	script, err := LoadSource("immediate.star", `
 def run(ctx):
-    ctx.simulate(start_date="2026-08-15", end_date="2026-08-15", on_candle=on_candle)
+    for name in ["place_trade", "get_positions"]:
+        if name in dir(ctx) or hasattr(ctx, name):
+            fail("obsolete context method", name)
+    simulate(start_date="2026-08-15", end_date="2026-08-15", on_candle=on_candle)
 
 def on_candle(ctx):
-    if ctx.time != "09:19":
+    if ctx.tick_time != "09:19":
         return
     candle = ctx.get_candle("NIFTY")
     if candle.timestamp != "2026-08-15T09:19:00+05:30":
         fail("expected current-minute candle")
     if candle.open != 22530 or candle.high != 22531 or candle.low != 22529 or candle.close != 22530.5:
         fail("incorrect full OHLC")
-    entry = ctx.place_trade(tradingsymbol="NIFTY", quantity=2, price=candle.open)
-    if entry != "1/1" or ctx.get_positions("NIFTY")[0].quantity != 2:
+    entry = place_trade(tradingsymbol="NIFTY", quantity=2, price=candle.open)
+    if entry != "1/1" or get_positions("NIFTY")[0].quantity != 2:
         fail("entry not immediately visible")
-    if ctx.get_positions("NIFTY")[0].candle.timestamp != candle.timestamp:
+    if get_positions("NIFTY")[0].candle.timestamp != candle.timestamp:
         fail("position did not receive current candle")
-    ctx.place_trade(tradingsymbol="NIFTY", quantity=-2, price=candle.close)
-    position = ctx.get_positions("NIFTY")[0]
+    place_trade("NIFTY", -2, candle.close)
+    position = get_positions("NIFTY")[0]
     if position.quantity != 0 or position.realized_pnl != 1:
         fail("exit accounting not immediately visible")
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
+	result, err := script.Run(context.Background(), f.engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +48,10 @@ def on_candle(ctx):
 
 func TestOrderPriceValidation(t *testing.T) {
 	for _, call := range []string{
-		`ctx.place_trade(tradingsymbol="NIFTY", quantity=1)`,
-		`ctx.place_trade(tradingsymbol="NIFTY", quantity=1, price="100")`,
-		`ctx.place_trade(tradingsymbol="NIFTY", quantity=1, price=-1)`,
-		`ctx.place_trade(tradingsymbol="NIFTY", quantity=1, price=1e100)`,
+		`place_trade(tradingsymbol="NIFTY", quantity=1)`,
+		`place_trade(tradingsymbol="NIFTY", quantity=1, price="100")`,
+		`place_trade(tradingsymbol="NIFTY", quantity=1, price=-1)`,
+		`place_trade(tradingsymbol="NIFTY", quantity=1, price=1e100)`,
 	} {
 		t.Run(call, func(t *testing.T) {
 			f := newFixture(t)
@@ -58,7 +59,7 @@ func TestOrderPriceValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = script.Run(context.Background(), engine.NewEngine(f.repo))
+			_, err = script.Run(context.Background(), f.engine)
 			if err == nil || !strings.Contains(err.Error(), "price") {
 				t.Fatalf("invalid price accepted: %v", err)
 			}

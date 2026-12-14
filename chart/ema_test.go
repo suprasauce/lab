@@ -1,7 +1,6 @@
 package chart
 
 import (
-	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,6 +13,10 @@ import (
 	"optionsbacktest/repository"
 )
 
+type testClock struct{ at time.Time }
+
+func (c *testClock) Now() time.Time { return c.at }
+
 func TestEMAIncremental(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -21,7 +24,8 @@ func TestEMAIncremental(t *testing.T) {
 	}
 	defer db.Close()
 	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	s := NewChartService(repo)
+	clock := &testClock{}
+	s := NewChartService(t.Context(), repo, clock)
 	start := time.Date(2026, 1, 5, 9, 15, 0, 0, time.FixedZone("IST", 19800))
 	rows := sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"})
 	for minute := 0; minute < 20; minute++ {
@@ -42,7 +46,8 @@ func TestEMAIncremental(t *testing.T) {
 		{0, 0, 0}, {5, 5, 100}, {5, 5, 100}, {6, 5, 100}, {9, 5, 100},
 		{10, 10, 101}, {15, 14, 101}, {20, 19, 102.8}, {25, 19, 102.8},
 	} {
-		value, err := s.EMA(context.Background(), "NIFTY", 9, models.Timeframe5m, start.Add(time.Duration(tt.minutes)*time.Minute))
+		clock.at = start.Add(time.Duration(tt.minutes) * time.Minute)
+		value, err := s.EMA("NIFTY", 9, models.Timeframe5m)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,12 +63,12 @@ func TestEMAIncremental(t *testing.T) {
 		}
 	}
 	// A different period has independent metadata, but shares repository candles.
-	value, err := s.EMA(context.Background(), "NIFTY", 1, models.Timeframe5m, start.Add(20*time.Minute))
+	value, err := s.EMA("NIFTY", 1, models.Timeframe5m)
 	if err != nil || value == nil || *value != 110 {
 		t.Fatalf("period 1: %v, %v", value, err)
 	}
-	other := NewChartService(repo)
-	value, err = other.EMA(context.Background(), "NIFTY", 9, models.Timeframe5m, start.Add(5*time.Minute))
+	other := NewChartService(t.Context(), repo, &testClock{at: start.Add(5 * time.Minute)})
+	value, err = other.EMA("NIFTY", 9, models.Timeframe5m)
 	if err != nil || value == nil || *value != 100 {
 		t.Fatal("metadata leaked across executions")
 	}
@@ -78,14 +83,15 @@ func TestEMAEmptyAndDatabaseError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := NewChartService(repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := NewChartService(t.Context(), repo, &testClock{})
 	failure := errors.New("database unavailable")
 	mock.ExpectQuery("SELECT c.start_time").WithArgs("NIFTY").WillReturnError(failure)
-	if _, err := s.EMA(context.Background(), "NIFTY", 9, models.Timeframe5m, time.Now()); !errors.Is(err, failure) {
+	if _, err := s.EMA("NIFTY", 9, models.Timeframe5m); !errors.Is(err, failure) {
 		t.Fatalf("error: %v", err)
 	}
 	mock.ExpectQuery("SELECT c.start_time").WithArgs("NIFTY").WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}))
-	value, err := s.EMA(context.Background(), "NIFTY", 9, models.Timeframe5m, time.Now())
+	value, err := s.EMA("NIFTY", 9, models.Timeframe5m)
 	if err != nil || value != nil {
 		t.Fatalf("empty history: %v, %v", value, err)
 	}
@@ -100,7 +106,9 @@ func TestEMAUsesTimeframe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := NewChartService(repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	clock := &testClock{}
+	s := NewChartService(t.Context(), repo, clock)
 	start := time.Date(2026, 1, 5, 9, 15, 0, 0, marketLocation)
 	rows := sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"})
 	for minute := 0; minute < 30; minute++ {
@@ -121,7 +129,8 @@ func TestEMAUsesTimeframe(t *testing.T) {
 		{models.Timeframe5m, 20, 119},
 		{models.Timeframe1m, 16, 115},
 	} {
-		value, err := s.EMA(context.Background(), "NIFTY", 1, tt.timeframe, start.Add(time.Duration(tt.minutes)*time.Minute))
+		clock.at = start.Add(time.Duration(tt.minutes) * time.Minute)
+		value, err := s.EMA("NIFTY", 1, tt.timeframe)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +153,9 @@ func TestEMAIncompleteSeedAndSessionBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := NewChartService(repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	clock := &testClock{}
+	s := NewChartService(t.Context(), repo, clock)
 	day := time.Date(2026, 1, 5, 0, 0, 0, 0, time.FixedZone("IST", 19800))
 	rows := sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"})
 	for _, window := range []struct {
@@ -173,7 +184,8 @@ func TestEMAIncompleteSeedAndSessionBoundaries(t *testing.T) {
 		{day.AddDate(0, 0, 1).Add(9*time.Hour + 19*time.Minute), 100},
 		{day.AddDate(0, 0, 1).Add(9*time.Hour + 20*time.Minute), 102},
 	} {
-		value, err := s.EMA(context.Background(), "NIFTY", 9, models.Timeframe5m, tt.at)
+		clock.at = tt.at
+		value, err := s.EMA("NIFTY", 9, models.Timeframe5m)
 		if err != nil {
 			t.Fatal(err)
 		}

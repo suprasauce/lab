@@ -1,4 +1,4 @@
-package optionchain
+package options
 
 import (
 	"context"
@@ -26,9 +26,9 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 				}
 				defer db.Close()
 				repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
-				service := NewOptionChainService(repo)
 				expiry := time.Date(2026, 1, 27, 0, 0, 0, 0, marketLocation)
 				at := time.Date(2026, 1, 5, 9, 35, 0, 0, marketLocation)
+				service := NewOptionsService(t.Context(), repo, &testClock{at: at})
 				bar := at
 				years, _ := TimeToExpiry(at, expiry.Add(15*time.Hour+30*time.Minute))
 				optionType := "CE"
@@ -73,7 +73,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 				} else {
 					query.WillReturnRows(rows)
 				}
-				filter := OptionFilter{Type: "delta", Value: 0.2}
+				filter := Filter{Type: "delta", Value: 0.2}
 				switch scenario {
 				case "tolerance accepted":
 					tolerance := best + 0.01
@@ -90,7 +90,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 					filter.Tolerance = &tolerance
 					want = ""
 				}
-				got, err := service.GetSymbol(context.Background(), "NIFTY", expiry, optionType, filter, at)
+				got, err := service.GetTradingSymbol("NIFTY", expiry, optionType, filter)
 				if scenario == "database error" {
 					if !errors.Is(err, failure) {
 						t.Fatalf("error=%v", err)
@@ -108,7 +108,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 
 func TestDeltaTargetRange(t *testing.T) {
 	for _, target := range []float64{0.09, 1.01, math.NaN(), math.Inf(1)} {
-		service := NewOptionChainService(nil)
+		service := NewOptionsService(t.Context(), nil, &testClock{})
 		if _, err := service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}, nil); err == nil {
 			t.Fatalf("expected invalid target error for %v", target)
 		}
@@ -122,7 +122,8 @@ func TestDeltaTargetRange(t *testing.T) {
 			defer db.Close()
 			failure := errors.New("lookup reached")
 			mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnError(failure)
-			service := NewOptionChainService(repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil))))
+			repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			service := NewOptionsService(t.Context(), repo, &testClock{})
 			_, err = service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}, nil)
 			if !errors.Is(err, failure) {
 				t.Fatalf("valid boundary rejected: %v", err)

@@ -1,6 +1,7 @@
 package scripting
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -22,14 +23,14 @@ func positionContext() *strategyContext {
 
 func TestGetPositions(t *testing.T) {
 	c := positionContext()
-	_, err := starlark.ExecFile(&starlark.Thread{}, "positions.star", `
-def check(ctx):
-    positions = ctx.get_positions(tradingsymbol="CE")
+	_, err := starlark.ExecFile(newStrategyThread("test", c), "positions.star", `
+def check():
+    positions = get_positions(tradingsymbol="CE")
     if len(positions) != 1:
         fail("incorrect symbol filter")
-    closed = ctx.get_positions("CLOSED")[0]
+    closed = get_positions("CLOSED")[0]
     opened = positions[0]
-    missing = ctx.get_positions("PE")[0]
+    missing = get_positions("PE")[0]
     if closed.simulation_id != "1" or closed.realized_pnl != 100 or closed.status != "CLOSED" or closed.quantity != 0 or closed.average_price != 150.50 or closed.candle != None:
         fail("incorrect closed position")
     if opened.status != "OPEN" or opened.quantity != 75 or opened.average_price != 120.25 or opened.candle.close != 130.50:
@@ -40,13 +41,13 @@ def check(ctx):
         fail("incorrect OHLC prices")
     if opened.candle.timestamp != "2026-01-05T09:15:00+05:30":
         fail("incorrect candle start timestamp")
-    if ctx.get_positions("unknown") != []:
+    if get_positions("unknown") != []:
         fail("expected empty list")
     positions.clear()
-    if len(ctx.get_positions("CE")) != 1:
+    if len(get_positions("CE")) != 1:
         fail("list mutation modified execution")
-check(ctx)
-`, starlark.StringDict{"ctx": c})
+check()
+`, scriptBuiltins())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,26 +55,33 @@ check(ctx)
 
 func TestGetPositionsErrors(t *testing.T) {
 	for _, expression := range []string{
-		`ctx.get_positions()`,
-		`ctx.get_positions(123)`,
-		`ctx.get_positions("CE")[0].unrealized_pnl`,
-		`ctx.get_positions("CE")[0].entry_price`,
-		`ctx.get_positions("CE")[0].exit_price`,
-		`ctx.get_positions("CE")[0].quantity = 10`,
-		`ctx.get_positions("CE")[0].curr_price`,
-		`ctx.get_positions("CE")[0].candle.close = 10`,
-		`ctx.get_positions("CE")[0].entry_price`,
-		`ctx.get_positions("CE")[0].exit_price`,
+		`get_positions()`,
+		`get_positions(123)`,
+		`get_positions("CE")[0].unrealized_pnl`,
+		`get_positions("CE")[0].entry_price`,
+		`get_positions("CE")[0].exit_price`,
+		`get_positions("CE")[0].quantity = 10`,
+		`get_positions("CE")[0].curr_price`,
+		`get_positions("CE")[0].candle.close = 10`,
 	} {
-		_, err := starlark.ExecFile(&starlark.Thread{}, "positions.star", expression, starlark.StringDict{"ctx": positionContext()})
+		_, err := starlark.ExecFile(newStrategyThread("test", positionContext()), "positions.star", expression, scriptBuiltins())
 		if err == nil {
 			t.Fatalf("expected error for %s", expression)
 		}
 	}
-	for _, c := range []*strategyContext{{}, {running: true, execution: &engine.Execution{}}} {
-		_, err := starlark.Eval(&starlark.Thread{}, "positions.star", `ctx.get_positions("CE")`, starlark.StringDict{"ctx": c})
-		if err == nil {
-			t.Fatal("positions exposed outside on_candle")
+}
+
+func TestTradingFunctionsRequireCallback(t *testing.T) {
+	for _, thread := range []*starlark.Thread{
+		{Name: "load"},
+		newStrategyThread("run", &strategyContext{running: true}),
+		newStrategyThread("no execution", &strategyContext{}),
+	} {
+		for _, call := range []string{`place_trade("NIFTY", 1, 100)`, `get_positions("NIFTY")`} {
+			_, err := starlark.Eval(thread, "trading.star", call, scriptBuiltins())
+			if err == nil || !strings.Contains(err.Error(), "only available during on_candle") {
+				t.Fatalf("%s during %s: expected callback restriction, got %v", call, thread.Name, err)
+			}
 		}
 	}
 }

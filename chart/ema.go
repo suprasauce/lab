@@ -1,7 +1,6 @@
 package chart
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -18,12 +17,13 @@ var marketLocation = time.FixedZone("Asia/Kolkata", 19800)
 
 // EMA aggregates cached 1-minute history into completed session-aligned timeframe closes.
 // The first completed close seeds the EMA; values are returned in rupees.
-func (s *ChartService) EMA(ctx context.Context, tradingSymbol string, period int, timeframe models.Timeframe, at time.Time) (*float64, error) {
+func (s *ChartService) EMA(tradingSymbol string, period int, timeframe models.Timeframe) (*float64, error) {
 	interval, err := time.ParseDuration(string(timeframe))
 	if err != nil || interval < time.Minute || interval%time.Minute != 0 {
 		return nil, fmt.Errorf("unsupported EMA timeframe %q: expected a positive whole-minute duration", timeframe)
 	}
-	candles, err := s.repo.GetIndicatorCandles(ctx, tradingSymbol)
+	at := s.clock.Now()
+	candles, err := s.repo.GetIndicatorCandles(s.ctx, tradingSymbol)
 	if err != nil {
 		return nil, fmt.Errorf("EMA candles: %w", err)
 	}

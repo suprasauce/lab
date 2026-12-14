@@ -6,21 +6,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"optionsbacktest/engine"
 )
 
 func TestSimulationsUseTheirOwnCallbacks(t *testing.T) {
 	script, err := LoadSource("callbacks.star", `
 def run(ctx):
     ctx.state["count"] = 0
-    ctx.simulate("2026-08-15", "2026-08-15", on_candle=first)
+    simulate("2026-08-15", "2026-08-15", on_candle=first)
     if ctx.state["count"] != 375:
         fail("first callback did not finish")
-    ctx.simulate("2026-08-15", "2026-08-15", on_candle=second)
+    simulate("2026-08-15", "2026-08-15", on_candle=second)
     if ctx.state["count"] != 1125:
         fail("second simulation used the wrong callback")
-    if ctx.time != None or ctx.date != None:
+    if ctx.tick_time != None or ctx.tick_date != None:
         fail("simulation context leaked into run")
 
 def first(ctx):
@@ -33,7 +31,7 @@ def second(ctx):
 		t.Fatal(err)
 	}
 	f := newFixture(t)
-	result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
+	result, err := script.Run(context.Background(), f.engine)
 	if err != nil {
 		t.Fatal(err)
 	}

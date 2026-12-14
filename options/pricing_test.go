@@ -1,4 +1,4 @@
-package optionchain
+package options
 
 import (
 	"math"

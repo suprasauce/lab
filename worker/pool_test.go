@@ -21,16 +21,16 @@ import (
 
 const validScript = `
 def run(ctx):
-    for expiry in ctx.get_expiries(underlying="NIFTY", start="2026-01-01", end="2026-01-31"):
-        ctx.clear_state()
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+    for expiry in options.get_expiries(underlying="NIFTY", start="2026-01-01", end="2026-01-31"):
+        ctx.state.clear()
+        simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 
 def on_candle(ctx):
-    if ctx.time == "09:15":
-        ctx.state["entry"] = ctx.place_trade(tradingsymbol="NIFTY-20260127-22650-CE", quantity=-1, price=100)
-    if ctx.time == "09:16":
+    if ctx.tick_time == "09:15":
+        ctx.state["entry"] = place_trade(tradingsymbol="NIFTY-20260127-22650-CE", quantity=-1, price=100)
+    if ctx.tick_time == "09:16":
         if "entry" in ctx.state:
-            ctx.place_trade(tradingsymbol="NIFTY-20260127-22650-CE", quantity=1, price=80)
+            place_trade(tradingsymbol="NIFTY-20260127-22650-CE", quantity=1, price=80)
 `
 
 func newPoolTest(t *testing.T) (*WorkerPool, sqlmock.Sqlmock, *bytes.Buffer) {

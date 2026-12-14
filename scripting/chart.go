@@ -24,11 +24,11 @@ func ema(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwar
 	if models.Timeframe(timeframe) != models.Timeframe5m && models.Timeframe(timeframe) != models.Timeframe15m {
 		return nil, fmt.Errorf("unsupported timeframe %q: expected 5m or 15m", timeframe)
 	}
-	c, ok := thread.Local("strategy_context").(*strategyContext)
+	c, ok := getStrategyContext(thread)
 	if !ok || c.running || c.execution == nil {
 		return nil, fmt.Errorf("chart.ema is only available during on_candle")
 	}
-	value, err := c.execution.ChartService.EMA(c.ctx, symbol, period, models.Timeframe(timeframe), c.execution.Time)
+	value, err := c.execution.Chart.EMA(symbol, period, models.Timeframe(timeframe))
 	if err != nil {
 		return nil, err
 	}

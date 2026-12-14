@@ -15,9 +15,8 @@ import (
 )
 
 type Script struct {
-	thread  *starlark.Thread
-	run     starlark.Callable
-	context *strategyContext
+	filename string
+	run      starlark.Callable
 }
 
 // LoadSource compiles a strategy directly from its stored source.
@@ -37,19 +36,28 @@ func load(filename, source string) (*Script, error) {
 		return nil, fmt.Errorf("strategy must define run(ctx)")
 	}
 	globals.Freeze()
-	return &Script{thread: thread, run: run}, nil
+	return &Script{filename: filename, run: run}, nil
+}
+
+const strategyContextKey = "strategy_context"
+
+func newStrategyThread(name string, c *strategyContext) *starlark.Thread {
+	thread := &starlark.Thread{Name: name}
+	thread.SetLocal(strategyContextKey, c)
+	return thread
+}
+
+func getStrategyContext(thread *starlark.Thread) (*strategyContext, bool) {
+	c, ok := thread.Local(strategyContextKey).(*strategyContext)
+	return c, ok && c != nil
 }
 
 // Run calls run(ctx) once; each simulation supplies its own candle callback.
 func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestResult, error) {
 	result := &engine.BacktestResult{Executions: make([]*engine.Execution, 0)}
-	c := &strategyContext{ctx: ctx, repo: e.Repository(), running: true, state: starlark.NewDict(0)}
-	s.context = c
-	callbackThread := &starlark.Thread{Name: s.thread.Name + ":on_candle"}
-	callbackThread.SetLocal("strategy_context", c)
-	c.getExpiries = func(underlying string, start, end time.Time, expiryType string) ([]time.Time, error) {
-		return e.GetExpiries(ctx, underlying, start, end, expiryType)
-	}
+	c := &strategyContext{ctx: ctx, engine: e, running: true, state: starlark.NewDict(0)}
+	runThread := newStrategyThread(s.filename, c)
+	callbackThread := newStrategyThread(s.filename+":on_candle", c)
 	c.simulateRange = func(start, end time.Time, onCandle starlark.Callable) error {
 		c.running = false
 		defer func() { c.running = true; c.execution = nil }()
@@ -67,7 +75,7 @@ func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestRes
 		return err
 	}
 	defer func() { c.running = false; c.execution = nil }()
-	if _, err := starlark.Call(s.thread, s.run, starlark.Tuple{c}, nil); err != nil {
+	if _, err := starlark.Call(runThread, s.run, starlark.Tuple{c}, nil); err != nil {
 		return result, fmt.Errorf("run: %w", err)
 	}
 	return result, nil
@@ -75,8 +83,16 @@ func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestRes
 
 func scriptBuiltins() starlark.StringDict {
 	return starlark.StringDict{
-		"filter": starlark.NewBuiltin("filter", newFilter),
-		"chart":  starlarkstruct.FromStringDict(starlark.String("chart"), starlark.StringDict{"ema": starlark.NewBuiltin("chart.ema", ema)}),
-		"date":   starlarkstruct.FromStringDict(starlark.String("date"), starlark.StringDict{"add": starlark.NewBuiltin("date.add", addDate)}),
+		"simulate":      starlark.NewBuiltin("simulate", simulate),
+		"place_trade":   starlark.NewBuiltin("place_trade", placeTrade),
+		"get_positions": starlark.NewBuiltin("get_positions", getPositions),
+		"options": starlarkstruct.FromStringDict(starlark.String("options"), starlark.StringDict{
+			"get_expiries":       starlark.NewBuiltin("options.get_expiries", getExpiries),
+			"get_expiry":         starlark.NewBuiltin("options.get_expiry", getExpiry),
+			"get_trading_symbol": starlark.NewBuiltin("options.get_trading_symbol", getTradingSymbol),
+			"filter":             starlark.NewBuiltin("options.filter", newFilter),
+		}),
+		"chart": starlarkstruct.FromStringDict(starlark.String("chart"), starlark.StringDict{"ema": starlark.NewBuiltin("chart.ema", ema)}),
+		"date":  starlarkstruct.FromStringDict(starlark.String("date"), starlark.StringDict{"add": starlark.NewBuiltin("date.add", addDate)}),
 	}
 }

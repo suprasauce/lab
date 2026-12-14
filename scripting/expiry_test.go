@@ -1,6 +1,7 @@
 package scripting
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -41,19 +42,26 @@ func TestExpiryInvalidDate(t *testing.T) {
 	}
 }
 
-func TestContextDateAndTime(t *testing.T) {
+func TestContextTickDateAndTime(t *testing.T) {
 	c := &strategyContext{}
-	date, _ := c.Attr("date")
-	if date != starlark.None {
-		t.Fatal("date available outside simulation")
+	names := c.AttrNames()
+	for _, name := range []string{"tick_date", "tick_time"} {
+		if !slices.Contains(names, name) {
+			t.Fatalf("ctx.%s missing from AttrNames", name)
+		}
+		if value, _ := c.Attr(name); value != starlark.None {
+			t.Fatalf("ctx.%s outside simulation = %v, want None", name, value)
+		}
 	}
 	c.execution = &engine.Execution{Time: time.Date(2026, 1, 15, 9, 30, 0, 0, time.FixedZone("IST", 19800))}
-	date, _ = c.Attr("date")
-	clock, _ := c.Attr("time")
+	date, _ := c.Attr("tick_date")
+	clock, _ := c.Attr("tick_time")
 	if date != starlark.String("2026-01-15") || clock != starlark.String("09:30") {
-		t.Fatalf("date=%v time=%v", date, clock)
+		t.Fatalf("tick_date=%v tick_time=%v", date, clock)
 	}
-	if old, _ := c.Attr("dte"); old != nil {
-		t.Fatal("ctx.dte still exposed")
+	for _, name := range []string{"date", "time", "dte"} {
+		if old, _ := c.Attr(name); old != nil || slices.Contains(names, name) {
+			t.Fatalf("ctx.%s still exposed", name)
+		}
 	}
 }

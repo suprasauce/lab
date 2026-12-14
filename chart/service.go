@@ -1,12 +1,19 @@
 package chart
 
-import "optionsbacktest/repository"
+import (
+	"context"
+
+	"optionsbacktest/models"
+	"optionsbacktest/repository"
+)
 
 type ChartService struct {
+	ctx        context.Context
 	repo       *repository.Repository
+	clock      models.Clock
 	indicators map[string]interface{}
 }
 
-func NewChartService(repo *repository.Repository) *ChartService {
-	return &ChartService{repo: repo, indicators: make(map[string]interface{})}
+func NewChartService(ctx context.Context, repo *repository.Repository, clock models.Clock) *ChartService {
+	return &ChartService{ctx: ctx, repo: repo, clock: clock, indicators: make(map[string]interface{})}
 }

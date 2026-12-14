@@ -7,19 +7,19 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"optionsbacktest/optionchain"
+	"optionsbacktest/options"
 )
 
 // filterValue is an immutable selection request; construction performs no queries.
 type filterValue struct {
-	optionchain.OptionFilter
+	options.Filter
 }
 
 func (f *filterValue) String() string {
 	if f.Tolerance != nil {
-		return fmt.Sprintf("filter(type=%q, value=%g, tolerance=%g)", f.OptionFilter.Type, f.Value, *f.Tolerance)
+		return fmt.Sprintf("options.filter(type=%q, value=%g, tolerance=%g)", f.Filter.Type, f.Value, *f.Tolerance)
 	}
-	return fmt.Sprintf("filter(type=%q, value=%g)", f.OptionFilter.Type, f.Value)
+	return fmt.Sprintf("options.filter(type=%q, value=%g)", f.Filter.Type, f.Value)
 }
 func (*filterValue) Type() string          { return "filter" }
 func (*filterValue) Freeze()               {}
@@ -27,7 +27,7 @@ func (*filterValue) Truth() starlark.Bool  { return starlark.True }
 func (*filterValue) Hash() (uint32, error) { return 0, fmt.Errorf("filters are unhashable") }
 
 func newFilter(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var filter optionchain.OptionFilter
+	var filter options.Filter
 	var value starlark.Value
 	var tolerance starlark.Value
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "type", &filter.Type, "value", &value, "tolerance?", &tolerance); err != nil {
@@ -53,10 +53,10 @@ func newFilter(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwa
 		}
 		filter.Tolerance = &number
 	}
-	return &filterValue{OptionFilter: filter}, nil
+	return &filterValue{Filter: filter}, nil
 }
 
-func (c *strategyContext) optionChain(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func getTradingSymbol(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var underlying, expiry, optionType string
 	var filter starlark.Value
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs,
@@ -75,14 +75,13 @@ func (c *strategyContext) optionChain(_ *starlark.Thread, b *starlark.Builtin, a
 	}
 	selection, ok := filter.(*filterValue)
 	if !ok {
-		return nil, fmt.Errorf("filter must be constructed with filter(type=..., value=...)")
+		return nil, fmt.Errorf("filter must be constructed with options.filter(type=..., value=...)")
 	}
-	if c.running || c.execution == nil {
-		return nil, fmt.Errorf("option_chain is only available during on_candle")
+	c, ok := getStrategyContext(thread)
+	if !ok || c.running || c.execution == nil {
+		return nil, fmt.Errorf("options.get_trading_symbol is only available during on_candle")
 	}
-	service := optionchain.NewOptionChainService(c.repo)
-	symbol, err := service.GetSymbol(c.ctx, underlying, expiryDate, optionType,
-		selection.OptionFilter, c.execution.Time)
+	symbol, err := c.execution.Options.GetTradingSymbol(underlying, expiryDate, optionType, selection.Filter)
 	if err != nil {
 		return nil, err
 	}

@@ -2,23 +2,17 @@ package scripting
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"go.starlark.net/starlark"
 	"optionsbacktest/engine"
-	"optionsbacktest/repository"
+	"optionsbacktest/internal/enginetest"
 )
 
 func TestGetLotSize(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	e, mock := enginetest.NewMock(t)
 	location, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
 		t.Fatal(err)
@@ -29,9 +23,8 @@ func TestGetLotSize(t *testing.T) {
 	mock.ExpectQuery("FROM lab.underlyings").WithArgs(symbol).WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}))
 	mock.ExpectQuery("FROM lab.option_contracts").WithArgs(symbol).WillReturnRows(sqlmock.NewRows([]string{"id", "underlying_id", "expiry_id", "expiry", "strike", "option_type", "underlying_symbol", "lot_size"}).AddRow(101, 1, 9, time.Date(2026, 1, 27, 0, 0, 0, 0, time.UTC), 2260000, "CALL", "NIFTY", 65))
 	mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
-	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	// Lot-size lookup needs no candle data or open position.
-	_, err = engine.NewEngine(repo).Simulate(context.Background(), "1", at, at, func(execution *engine.Execution) error {
+	_, err = e.Simulate(context.Background(), "1", at, at, func(execution *engine.Execution) error {
 		if !execution.Time.Equal(at) {
 			return nil
 		}
@@ -49,9 +42,6 @@ check(ctx)
 		return err
 	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
 }

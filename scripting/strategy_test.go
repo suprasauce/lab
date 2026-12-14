@@ -6,30 +6,29 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	"optionsbacktest/engine"
-	"optionsbacktest/repository"
+	"optionsbacktest/internal/enginetest"
 )
 
 const setup = `
 def run(ctx):
-    for expiry in ctx.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
-        ctx.clear_state()
+    for expiry in options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
+        ctx.state.clear()
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
+        simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 `
 
 func TestLoadStrategySource(t *testing.T) {
-	script, err := LoadSource("strategy.star", setup+"\ndef on_candle(ctx):\n    pass\n")
+	_, err := LoadSource("strategy.star", `
+def run(ctx):
+    fail("run must not be called while loading")
+`)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if script.context != nil {
-		t.Fatal("initialization ran during load")
 	}
 }
 
@@ -45,7 +44,7 @@ func TestRunEntrypoint(t *testing.T) {
 			script, err := load("test.star", tt.source)
 			if err == nil {
 				f := newFixture(t)
-				_, err = script.Run(context.Background(), engine.NewEngine(f.repo))
+				_, err = script.Run(context.Background(), f.engine)
 			}
 			if tt.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -53,7 +52,7 @@ func TestRunEntrypoint(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || script.context.running {
+			if err != nil {
 				t.Fatalf("run failed: %v", err)
 			}
 		})
@@ -66,7 +65,7 @@ func TestNoEntryCreatesNoPositions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := script.Run(context.Background(), engine.NewEngine(f.repo))
+	result, err := script.Run(context.Background(), f.engine)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +78,7 @@ func TestStatePersistsWithExplicitExpiryReset(t *testing.T) {
 	source := setup + `    ctx.state["initial"] = 123
 
 def on_candle(ctx):
-    if ctx.state["expiry"].get_dte(ctx.date) == 45 and ctx.time == "09:15":
+    if ctx.state["expiry"].get_dte(ctx.tick_date) == 45 and ctx.tick_time == "09:15":
         if len(ctx.state) != 1:
             fail("expiry state must start with only its expiry")
         ctx.state["counter"] = 0
@@ -99,7 +98,7 @@ def on_candle(ctx):
 	}
 	for run := 0; run < 2; run++ {
 		f := newFixture(t)
-		if _, err := script.Run(context.Background(), engine.NewEngine(f.repo)); err != nil {
+		if _, err := script.Run(context.Background(), f.engine); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +110,7 @@ func TestMissingUnderlying(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = script.Run(context.Background(), engine.NewEngine(f.repo))
+	_, err = script.Run(context.Background(), f.engine)
 	if !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("missing underlying error: %v", err)
 	}
@@ -120,10 +119,10 @@ func TestMissingUnderlying(t *testing.T) {
 func TestRuntimeErrors(t *testing.T) {
 	for _, tt := range []struct{ name, body, want string }{
 		{"removed configuration", "ctx.configure()", "no .configure"},
-		{"bad quantity type", "ctx.place_trade(tradingsymbol='NIFTY26NOV26000CE',quantity=-1.5)", "quantity"},
-		{"missing trading symbol", "ctx.place_trade(quantity=-75)", "tradingsymbol"},
-		{"zero quantity", "ctx.place_trade(tradingsymbol='NIFTY26NOV26000CE',quantity=0,price=100)", "nonzero"},
-		{"removed side argument", "ctx.place_trade(tradingsymbol='NIFTY26NOV26000CE',side='SELL',quantity=-75)", "side"},
+		{"bad quantity type", "place_trade(tradingsymbol='NIFTY26NOV26000CE',quantity=-1.5)", "quantity"},
+		{"missing trading symbol", "place_trade(quantity=-75)", "tradingsymbol"},
+		{"zero quantity", "place_trade(tradingsymbol='NIFTY26NOV26000CE',quantity=0,price=100)", "nonzero"},
+		{"removed side argument", "place_trade(tradingsymbol='NIFTY26NOV26000CE',side='SELL',quantity=-75)", "side"},
 		{"removed order lookup", "ctx.order('unknown')", "no .order"},
 		{"removed placement API", "ctx.place_order()", "no .place_order"},
 		{"removed entry API", "ctx.open('L')", "no .open"},
@@ -135,7 +134,7 @@ func TestRuntimeErrors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = script.Run(context.Background(), engine.NewEngine(f.repo))
+			_, err = script.Run(context.Background(), f.engine)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error=%v; want %s", err, tt.want)
 			}
@@ -152,7 +151,7 @@ func TestRemovedATMOptionBuiltinIsUnavailable(t *testing.T) {
 
 type fixture struct {
 	t               *testing.T
-	repo            *repository.Repository
+	engine          *engine.Engine
 	expiries        []time.Time
 	contractQueries int
 }
@@ -166,7 +165,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, expiries: []time.Time{time.Date(2026, 9, 29, 0, 0, 0, 0, location), time.Date(2026, 10, 27, 0, 0, 0, 0, location)}}
 	db := sql.OpenDB(connector{query: f.query})
 	t.Cleanup(func() { db.Close() })
-	f.repo = repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	f.engine = enginetest.New(db)
 	return f
 }
 

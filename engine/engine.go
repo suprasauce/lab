@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"optionsbacktest/models"
+	"optionsbacktest/options"
 	"optionsbacktest/repository"
 )
 
@@ -31,18 +32,9 @@ func NewEngine(repo *repository.Repository) *Engine {
 	return &Engine{marketDataRepository: repo}
 }
 
-// Repository exposes the existing data dependency for scripting service wiring.
-func (e *Engine) Repository() *repository.Repository {
-	return e.marketDataRepository
-}
-
-// GetExpiries resolves the underlying and discovers available expiry dates.
+// GetExpiries discovers option expiry dates without starting a simulation.
 func (e *Engine) GetExpiries(ctx context.Context, symbol string, start, end time.Time, expiryType string) ([]time.Time, error) {
-	underlying, err := e.marketDataRepository.GetUnderlying(ctx, symbol)
-	if err != nil {
-		return nil, fmt.Errorf("resolve underlying: %w", err)
-	}
-	return e.marketDataRepository.GetExpiries(ctx, underlying.ID, start, end, expiryType)
+	return options.GetExpiries(ctx, e.marketDataRepository, symbol, start, end, expiryType)
 }
 
 // Simulate executes an inclusive calendar-date range with fresh runtime state.

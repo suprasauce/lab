@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
+
 	"optionsbacktest/models"
+	"optionsbacktest/options"
 	"optionsbacktest/repository"
 )
 
@@ -79,6 +82,45 @@ func executionFixtureWithLotSize(t *testing.T, missing map[time.Time]bool, lotSi
 	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	execution = newExecution(context.Background(), repo, "1")
 	return execution
+}
+
+func TestExecutionsOwnSeparateMarketDataServices(t *testing.T) {
+	first := executionFixture(t, nil)
+	second := newExecution(first.ctx, first.repo, "2")
+	if first.Chart == nil || second.Chart == nil || first.Chart == second.Chart {
+		t.Fatal("expected a separate chart service for each execution")
+	}
+	if first.Options == nil || second.Options == nil || first.Options == second.Options {
+		t.Fatal("expected a separate options service for each execution")
+	}
+}
+
+func TestOptionsFollowExecutionClock(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := repository.NewRepository(db, slog.New(slog.DiscardHandler))
+	e := newExecution(t.Context(), repo, "1")
+	expiry := time.Date(2026, 1, 27, 0, 0, 0, 0, marketLocation)
+	for _, at := range []time.Time{marketTime(9, 15), marketTime(9, 16)} {
+		if err := e.advance(at); err != nil {
+			t.Fatal(err)
+		}
+		mock.ExpectQuery("SELECT e.id, e.option_chain_fetched").WithArgs("NIFTY", expiry).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "option_chain_fetched"}).AddRow(1, true))
+		mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
+			WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
+		mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).
+			WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}))
+		if _, err := e.Options.GetTradingSymbol("NIFTY", expiry, "CE", options.Filter{Type: "offset"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestImmediateOrderAccounting(t *testing.T) {
