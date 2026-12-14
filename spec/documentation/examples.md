@@ -6,8 +6,8 @@ market data. The third is the exact saved script from completed backtest 456.
 These examples illustrate API usage and explicit strategy rules, not a guarantee
 of data coverage, profitability, or realistic execution.
 
-Read [lifecycle](lifecycle.md), [market_data](market_data.md), [trading](trading.md),
-and [option_chain](option_chain.md) before adapting these examples.
+Read [lifecycle](lifecycle.md), [market_data](apis/market_data.md), [trading](apis/trading.md),
+and [option_chain](apis/option_chain.md) before adapting these examples.
 
 ## Complete example: one entry per monthly expiry
 

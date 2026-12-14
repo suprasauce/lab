@@ -20,4 +20,13 @@ What to measure:
 - Whether the result changes when India VIX was below 13, between 13 and 16, or above 16.
 
 #######################################
-expose data availability mcp tool
+3. Engineering conclusion
+The combination of the new results structure, linear merge and batching works reliably across all six tested scenarios.
+
+I would add the following guidelines to your research documentation:
+- Query heavy historical metrics in batches of 100 simulations.
+- Reduce batch size on timeout.
+- Aggregate batch results on the client side.
+- Avoid sorting histories that are already chronologically ordered.
+- Include unclosed positions when calculating risk metrics.
+The measured response times include communication and JSON processing overhead. One orchestration call also reached its tool-call limit, so I completed the final backtest in a separate call.

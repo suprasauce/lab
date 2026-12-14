@@ -97,4 +97,4 @@ ema15 = chart.ema("NIFTY", 9, "15m")
   incrementally. Source one-minute history is cached in the repository per
   symbol, including empty results, and is not refreshed after later ingestion.
 
-[Lifecycle and callback order](lifecycle.md)
+[Lifecycle and callback order](../lifecycle.md)

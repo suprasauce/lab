@@ -80,7 +80,7 @@ One record per traded symbol per simulation, including closed positions. Missing
 completed candles can leave unrealized_pnl stale. There is no automatic liquidation
 or assumed expiry settlement. Use the parent simulation's id; it is not repeated
 on positions or trades in result output. The Starlark position snapshot still
-exposes simulation_id; see [trading](trading.md).
+exposes simulation_id; see [trading](apis/trading.md).
 
 ## Position P&L history
 
@@ -124,4 +124,4 @@ No totals are calculated in the result serializer.
 On script/engine failure the worker saves {"error": "..."} and status FAILED,
 not partial successful results. Submission itself does not validate the strategy.
 
-[Position accounting](trading.md)
+[Position accounting](apis/trading.md)

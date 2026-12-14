@@ -97,17 +97,12 @@ ctx.state["entered"] = False
 ctx.clear_state()
 ```
 
-### date.add(date, days) -> str
+## Simulation boundaries
 
-Global helper, usable during loading, run, or callbacks. Required `date: str`
-(YYYY-MM-DD) and `days: int` (positive, zero, or negative); no defaults. Returns the
-shifted ISO calendar date. Errors: invalid date, wrong types or argument count.
-
-```python
-start = date.add(date="2026-01-29", days=-45)
-```
+Use [`date.add()`](apis/date_time.md#date-functions) to calculate simulation
+start and end dates in calendar days.
 
 Positions are not liquidated automatically at day, expiry, or simulation end.
 For independent intraday runs, simulate each day separately and clear script state.
-For overnight exposure, use a continuous range. See [market data](market_data.md)
-for candle visibility and [trading](trading.md) for accounting.
+For overnight exposure, use a continuous range. See [market data](apis/market_data.md)
+for candle visibility and [trading](apis/trading.md) for accounting.

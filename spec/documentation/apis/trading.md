@@ -115,7 +115,7 @@ values are omitted, but transitions back to zero are recorded. Missing data keep
 the previous mark without duplicating history. Trades do not append points;
 multiple same-callback trades are sampled together at the next advance. Histories
 are not exposed to scripts. Reopening retains cumulative realized P&L and histories.
-See [results](results.md).
+See [results](../results.md).
 
 A one-time entry marker must survive closing to prevent re-entry. Retry each leg's
 exit independently; no automatic liquidation occurs at expiry or simulation end.
