@@ -1,6 +1,14 @@
 package engine
 
-// BacktestResult retains execution ledgers for the script-requested simulations.
+import "optionsbacktest/models"
+
+// BacktestResult keeps simulation results in the order requested by the script.
 type BacktestResult struct {
-	Executions []*Execution
+	Simulations []*SimulationResult
+}
+
+// SimulationResult retains the position ledger even if a simulation stopped early.
+type SimulationResult struct {
+	ID        string
+	Positions []*models.Position
 }

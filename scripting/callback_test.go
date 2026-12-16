@@ -35,8 +35,8 @@ def second(ctx):
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Executions) != 2 || result.Executions[0] == result.Executions[1] {
-		t.Fatal("simulations did not have separate executions")
+	if len(result.Simulations) != 2 || result.Simulations[0] == result.Simulations[1] {
+		t.Fatal("simulations did not have separate results")
 	}
 }
 

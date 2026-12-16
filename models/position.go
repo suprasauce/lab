@@ -14,12 +14,13 @@ type PnLPoint struct {
 // for underlyings, with zero closed.
 type Position struct {
 	SimulationID  string
-	TradingSymbol string
+	Instrument    *Instrument
 	Quantity      int64
 	AveragePrice  Price
 	RealizedPnL   Price
 	UnrealizedPnL Price
 	Trades        []Trade
 	PnLHistory    []PnLPoint
-	Candle        *Candle
+	// CurrentCandle holds the current minute's candle for P&L marking on the next tick.
+	CurrentCandle *Candle
 }

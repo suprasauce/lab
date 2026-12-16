@@ -29,7 +29,11 @@ func executionFixture(t *testing.T, missing map[time.Time]bool) *Execution {
 
 func executionFixtureWithLotSize(t *testing.T, missing map[time.Time]bool, lotSize int64) *Execution {
 	t.Helper()
-	var execution *Execution
+	return newExecution(t.Context(), executionRepository(t, missing, lotSize), "1")
+}
+
+func executionRepository(t *testing.T, missing map[time.Time]bool, lotSize int64) *repository.Repository {
+	t.Helper()
 	db := sql.OpenDB(testConnector{query: func(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 		if strings.Contains(query, "FROM lab.underlyings") {
 			rows := &testRows{columns: []string{"id", "symbol"}}
@@ -79,14 +83,16 @@ func executionFixtureWithLotSize(t *testing.T, missing map[time.Time]bool, lotSi
 		return rows, nil
 	}})
 	t.Cleanup(func() { db.Close() })
-	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	execution = newExecution(context.Background(), repo, "1")
-	return execution
+	return repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 func TestExecutionsOwnSeparateMarketDataServices(t *testing.T) {
-	first := executionFixture(t, nil)
-	second := newExecution(first.ctx, first.repo, "2")
+	repo := executionRepository(t, nil, 75)
+	first := newExecution(t.Context(), repo, "1")
+	second := newExecution(t.Context(), repo, "2")
+	if first.MarketData == nil || second.MarketData == nil || first.MarketData == second.MarketData {
+		t.Fatal("expected a separate market data service for each execution")
+	}
 	if first.Chart == nil || second.Chart == nil || first.Chart == second.Chart {
 		t.Fatal("expected a separate chart service for each execution")
 	}
@@ -134,6 +140,7 @@ func TestImmediateOrderAccounting(t *testing.T) {
 					t.Fatal(err)
 				}
 				p := e.Positions[0]
+				instrument := p.Instrument
 				if id != p.Trades[0].ID || p.Trades[0].Price != 12345 || !p.Trades[0].Timestamp.Equal(e.Time) || p.Quantity != quantity || p.AveragePrice != 12345 {
 					t.Fatal("order did not execute immediately at supplied price")
 				}
@@ -151,7 +158,7 @@ func TestImmediateOrderAccounting(t *testing.T) {
 				if _, err := e.PlaceTrade(symbol, quantity, 12000); err != nil {
 					t.Fatal(err)
 				}
-				if len(e.Positions) != 1 || len(p.Trades) != 3 || p.AveragePrice != 12000 {
+				if len(e.Positions) != 1 || len(p.Trades) != 3 || p.AveragePrice != 12000 || p.Instrument != instrument {
 					t.Fatal("reopen did not reuse the position")
 				}
 				if p.Trades[0].ID == p.Trades[1].ID || p.Trades[0].SimulationID != e.ID {
@@ -162,10 +169,35 @@ func TestImmediateOrderAccounting(t *testing.T) {
 	}
 }
 
+func TestFinishPreservesOpenPositionAndPnL(t *testing.T) {
+	e := executionFixture(t, nil)
+	e.Time = marketTime(9, 15)
+	if _, err := e.PlaceTrade("NIFTY", 1, 10000); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.advance(marketTime(9, 16)); err != nil {
+		t.Fatal(err)
+	}
+	if e.Positions[0].CurrentCandle == nil {
+		t.Fatal("expected a live candle before finish")
+	}
+	result := e.finish()
+	if result.ID != e.ID || len(result.Positions) != 1 {
+		t.Fatalf("unexpected simulation result: %+v", result)
+	}
+	p := result.Positions[0]
+	if p.CurrentCandle != nil || p.Instrument.TradingSymbol != "NIFTY" || p.Quantity != 1 || len(p.Trades) != 1 {
+		t.Fatalf("unexpected position after finish: %+v", p)
+	}
+	if len(p.PnLHistory) != 1 || p.UnrealizedPnL != 7777777-10000 || p.PnLHistory[0].UnrealizedPnL != p.UnrealizedPnL {
+		t.Fatalf("unexpected P&L after finish: %+v", p)
+	}
+}
+
 func TestCurrentCandleAndMissingData(t *testing.T) {
 	e := executionFixture(t, map[time.Time]bool{marketTime(9, 16): true})
 	e.Time = marketTime(9, 15)
-	candle, err := e.GetCandle("NIFTY")
+	candle, err := e.MarketData.GetCandle("NIFTY", e.Time)
 	if err != nil || candle == nil || !candle.Timestamp.Equal(e.Time) || candle.Open != 10000 || candle.High != 9999999 || candle.Low != 1 || candle.Close != 7777777 {
 		t.Fatalf("wrong current OHLC: %+v %v", candle, err)
 	}
@@ -176,16 +208,16 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	if err := e.advance(marketTime(9, 16)); err != nil {
 		t.Fatal(err)
 	}
-	if p.Candle != nil || p.UnrealizedPnL != 7777777-10000 {
+	if p.CurrentCandle != nil || p.UnrealizedPnL != 7777777-10000 {
 		t.Fatal("finished candle was not marked independently of missing current candle")
 	}
-	if candle, err = e.GetCandle("NIFTY"); err != nil || candle != nil {
+	if candle, err = e.MarketData.GetCandle("NIFTY", e.Time); err != nil || candle != nil {
 		t.Fatal("missing candle should return nil")
 	}
 	if err := e.advance(marketTime(9, 17)); err != nil {
 		t.Fatal(err)
 	}
-	if p.Candle == nil || p.UnrealizedPnL != 7777777-10000 {
+	if p.CurrentCandle == nil || p.UnrealizedPnL != 7777777-10000 {
 		t.Fatal("missing finished candle should preserve P&L")
 	}
 	// A script-supplied execution price does not require a historical fill candle.
@@ -236,12 +268,12 @@ func TestUnrealizedPnLWaitsUntilCandleFinishes(t *testing.T) {
 			t.Fatal("entry exposed unfinished Close in P&L")
 		}
 		// Deliberately make the current and previous closes different.
-		p.Candle.Close = 11000
+		p.CurrentCandle.Close = 11000
 		if err := e.advance(marketTime(9, 16)); err != nil {
 			t.Fatal(err)
 		}
 		want := models.Price(1000 * quantity * 65)
-		if p.UnrealizedPnL != want || p.Candle == nil || !p.Candle.Timestamp.Equal(marketTime(9, 16)) || p.Candle.Close != 7777777 {
+		if p.UnrealizedPnL != want || p.CurrentCandle == nil || !p.CurrentCandle.Timestamp.Equal(marketTime(9, 16)) || p.CurrentCandle.Close != 7777777 {
 			t.Fatal("P&L should use previous Close while script sees current candle")
 		}
 		if _, err := e.PlaceTrade(symbol, -quantity, 12000); err != nil {
@@ -266,11 +298,11 @@ func TestFinalSessionCandleIsMarkedAt1530(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := e.Positions[0]
-	p.Candle = &models.Candle{Timestamp: e.Time, Close: 11000}
+	p.CurrentCandle = &models.Candle{Timestamp: e.Time, Close: 11000}
 	if err := e.advance(marketTime(15, 30)); err != nil {
 		t.Fatal(err)
 	}
-	if p.UnrealizedPnL != 1000 || p.Candle != nil {
+	if p.UnrealizedPnL != 1000 || p.CurrentCandle != nil {
 		t.Fatal("final completed candle was not marked")
 	}
 	if len(p.PnLHistory) != 1 || !p.PnLHistory[0].Timestamp.Equal(marketTime(15, 30)) || p.PnLHistory[0].UnrealizedPnL != 1000 {
@@ -278,7 +310,7 @@ func TestFinalSessionCandleIsMarkedAt1530(t *testing.T) {
 	}
 }
 
-func TestGetLotSizeUsesResolvedExpiry(t *testing.T) {
+func TestLotSizeUsesResolvedExpiry(t *testing.T) {
 	for _, size := range []int64{25, 65, 75} {
 		e := executionFixtureWithLotSize(t, nil, size)
 		for _, symbol := range []string{"NIFTY-20260127-22600-CE", "NIFTY-20260127-22600-PE", "NIFTY"} {
@@ -286,12 +318,15 @@ func TestGetLotSizeUsesResolvedExpiry(t *testing.T) {
 			if symbol == "NIFTY" {
 				want = 1
 			}
-			got, err := e.GetLotSize(symbol)
-			if err != nil || got != want {
-				t.Fatalf("%s lot size=%d; want %d; error=%v", symbol, got, want, err)
+			asset, err := e.MarketData.GetInstrument(symbol)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := asset.LotSize(); got != want {
+				t.Fatalf("%s lot size=%d; want %d", symbol, got, want)
 			}
 		}
-		if _, err := e.GetLotSize("UNKNOWN"); err == nil {
+		if _, err := e.MarketData.GetInstrument("UNKNOWN"); err == nil {
 			t.Fatal("unknown symbol must return an error")
 		}
 	}

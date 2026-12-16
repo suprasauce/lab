@@ -13,11 +13,9 @@ import (
 func positionContext() *strategyContext {
 	at := time.Date(2026, 1, 5, 9, 16, 0, 0, time.FixedZone("IST", 19800))
 	return &strategyContext{execution: &engine.Execution{Time: at, Positions: []*models.Position{
-		{TradingSymbol: "CLOSED", SimulationID: "1", Quantity: 0, AveragePrice: 15050, RealizedPnL: 10000, Candle: &models.Candle{Close: 99999}},
-		{TradingSymbol: "PE", Quantity: -75},
-		{TradingSymbol: "CE", SimulationID: "1", Quantity: 75, AveragePrice: 12025, UnrealizedPnL: -12345, Candle: &models.Candle{
-			Timestamp: at.Add(-time.Minute).UTC(), Open: 12525, High: 13275, Low: 12450, Close: 13050,
-		}},
+		{Instrument: &models.Instrument{TradingSymbol: "CLOSED"}, SimulationID: "1", Quantity: 0, AveragePrice: 15050, RealizedPnL: 10000},
+		{Instrument: &models.Instrument{TradingSymbol: "PE"}, Quantity: -75},
+		{Instrument: &models.Instrument{TradingSymbol: "CE"}, SimulationID: "1", Quantity: 75, AveragePrice: 12025, UnrealizedPnL: -12345, CurrentCandle: &models.Candle{Timestamp: at, Close: 13050}},
 	}}}
 }
 
@@ -30,17 +28,16 @@ def check():
         fail("incorrect symbol filter")
     closed = get_positions("CLOSED")[0]
     opened = positions[0]
-    missing = get_positions("PE")[0]
-    if closed.simulation_id != "1" or closed.realized_pnl != 100 or closed.status != "CLOSED" or closed.quantity != 0 or closed.average_price != 150.50 or closed.candle != None:
+    short = get_positions("PE")[0]
+    if closed.simulation_id != "1" or closed.realized_pnl != 100 or closed.status != "CLOSED" or closed.quantity != 0 or closed.average_price != 150.50:
         fail("incorrect closed position")
-    if opened.status != "OPEN" or opened.quantity != 75 or opened.average_price != 120.25 or opened.candle.close != 130.50:
+    if opened.status != "OPEN" or opened.quantity != 75 or opened.average_price != 120.25:
         fail("incorrect open position")
-    if missing.quantity != -75 or missing.candle != None:
-        fail("incorrect missing candle handling")
-    if opened.candle.open != 125.25 or opened.candle.high != 132.75 or opened.candle.low != 124.50:
-        fail("incorrect OHLC prices")
-    if opened.candle.timestamp != "2026-01-05T09:15:00+05:30":
-        fail("incorrect candle start timestamp")
+    if short.quantity != -75 or short.status != "OPEN":
+        fail("incorrect short position")
+    for position in [opened, short, closed]:
+        if hasattr(position, "candle") or hasattr(position, "current_candle"):
+            fail("position exposes internal candle data")
     if get_positions("unknown") != []:
         fail("expected empty list")
     positions.clear()
@@ -62,7 +59,7 @@ func TestGetPositionsErrors(t *testing.T) {
 		`get_positions("CE")[0].exit_price`,
 		`get_positions("CE")[0].quantity = 10`,
 		`get_positions("CE")[0].curr_price`,
-		`get_positions("CE")[0].candle.close = 10`,
+		`get_positions("CE")[0].candle`,
 	} {
 		_, err := starlark.ExecFile(newStrategyThread("test", positionContext()), "positions.star", expression, scriptBuiltins())
 		if err == nil {

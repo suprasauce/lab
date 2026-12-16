@@ -12,8 +12,8 @@ import (
 )
 
 func backtestResult() *engine.BacktestResult {
-	return &engine.BacktestResult{Executions: []*engine.Execution{{ID: "1", Positions: []*models.Position{
-		{SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 1, AveragePrice: 29, RealizedPnL: 352125, Trades: []models.Trade{
+	return &engine.BacktestResult{Simulations: []*engine.SimulationResult{{ID: "1", Positions: []*models.Position{
+		{SimulationID: "1", Instrument: &models.Instrument{TradingSymbol: "NIFTY-20260127-25000-CE"}, Quantity: 1, AveragePrice: 29, RealizedPnL: 352125, Trades: []models.Trade{
 			{ID: "1/1", SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: -1, Timestamp: time.Date(2026, 1, 1, 3, 45, 0, 0, time.UTC), Price: 12705},
 			{ID: "1/2", SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 1, Timestamp: time.Date(2026, 1, 6, 3, 50, 0, 0, time.UTC), Price: 8010},
 			{ID: "1/3", SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 1, Timestamp: time.Date(2026, 1, 7, 3, 45, 0, 0, time.UTC), Price: 29},
@@ -23,10 +23,10 @@ func backtestResult() *engine.BacktestResult {
 
 func TestMarshalBacktestResult(t *testing.T) {
 	result := backtestResult()
-	result.Executions[0].Positions[0].UnrealizedPnL = -12345
+	result.Simulations[0].Positions[0].UnrealizedPnL = -12345
 	// History uses the same rupee precision as the final scalar values.
-	result.Executions[0].Positions[0].PnLHistory = []models.PnLPoint{{
-		Timestamp:   result.Executions[0].Positions[0].Trades[0].Timestamp,
+	result.Simulations[0].Positions[0].PnLHistory = []models.PnLPoint{{
+		Timestamp:   result.Simulations[0].Positions[0].Trades[0].Timestamp,
 		RealizedPnL: 352125,
 	}}
 	payload, err := MarshalBacktestResult(result)
@@ -60,7 +60,7 @@ func TestMarshalBacktestResult(t *testing.T) {
 		t.Fatalf("incorrect nested trades: %v", trades)
 	}
 	for i, value := range trades {
-		if value.(map[string]any)["id"] != result.Executions[0].Positions[0].Trades[i].ID {
+		if value.(map[string]any)["id"] != result.Simulations[0].Positions[0].Trades[i].ID {
 			t.Fatal("trade execution order changed")
 		}
 	}
@@ -95,7 +95,7 @@ func TestMarshalPositionPnLHistory(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			result := backtestResult()
-			position := result.Executions[0].Positions[0]
+			position := result.Simulations[0].Positions[0]
 			position.PnLHistory = tt.history
 			before := append([]models.PnLPoint(nil), tt.history...)
 			payload, err := MarshalBacktestResult(result)
@@ -135,7 +135,9 @@ func TestMarshalBacktestResultEmpty(t *testing.T) {
 }
 
 func TestMarshalBacktestResultRejectsNil(t *testing.T) {
-	for _, result := range []*engine.BacktestResult{nil, {Executions: []*engine.Execution{nil}}, {Executions: []*engine.Execution{{Positions: []*models.Position{nil}}}}} {
+	missingInstrument := backtestResult()
+	missingInstrument.Simulations[0].Positions[0].Instrument = nil
+	for _, result := range []*engine.BacktestResult{nil, {Simulations: []*engine.SimulationResult{nil}}, {Simulations: []*engine.SimulationResult{{Positions: []*models.Position{nil}}}}, missingInstrument} {
 		if _, err := MarshalBacktestResult(result); err == nil {
 			t.Fatal("expected invalid result error")
 		}
@@ -144,17 +146,17 @@ func TestMarshalBacktestResultRejectsNil(t *testing.T) {
 
 func TestResultsPreserveSeparateSimulations(t *testing.T) {
 	result := backtestResult()
-	result.Executions[0].Positions = append(result.Executions[0].Positions, &models.Position{
-		SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-PE",
+	result.Simulations[0].Positions = append(result.Simulations[0].Positions, &models.Position{
+		SimulationID: "1", Instrument: &models.Instrument{TradingSymbol: "NIFTY-20260127-25000-PE"},
 		Trades: []models.Trade{{ID: "1/4", SimulationID: "1", TradingSymbol: "NIFTY-20260127-25000-PE", Quantity: -1, Price: 500}},
 	})
 	// A second simulation may use the same symbol and local order sequence.
-	result.Executions = append(result.Executions, &engine.Execution{ID: "2", Positions: []*models.Position{
-		{SimulationID: "2", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 0, RealizedPnL: -10000, Trades: []models.Trade{
+	result.Simulations = append(result.Simulations, &engine.SimulationResult{ID: "2", Positions: []*models.Position{
+		{SimulationID: "2", Instrument: &models.Instrument{TradingSymbol: "NIFTY-20260127-25000-CE"}, Quantity: 0, RealizedPnL: -10000, Trades: []models.Trade{
 			{ID: "2/1", SimulationID: "2", TradingSymbol: "NIFTY-20260127-25000-CE", Quantity: 1, Price: 100},
 		}},
 	}})
-	for i, position := range []*models.Position{result.Executions[0].Positions[0], result.Executions[0].Positions[1], result.Executions[1].Positions[0]} {
+	for i, position := range []*models.Position{result.Simulations[0].Positions[0], result.Simulations[0].Positions[1], result.Simulations[1].Positions[0]} {
 		position.PnLHistory = []models.PnLPoint{{Timestamp: time.Date(2026, 1, 1, 9, 16, 0, 0, time.UTC), RealizedPnL: models.Price((i + 1) * 100)}}
 	}
 	payload, err := MarshalBacktestResult(result)
@@ -183,7 +185,7 @@ func TestResultsPreserveSeparateSimulations(t *testing.T) {
 
 func TestPositionWithoutTradesHasEmptyArray(t *testing.T) {
 	result := backtestResult()
-	result.Executions[0].Positions[0].Trades = nil
+	result.Simulations[0].Positions[0].Trades = nil
 	payload, err := MarshalBacktestResult(result)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +206,7 @@ func TestPositionWithoutTradesHasEmptyArray(t *testing.T) {
 }
 
 func TestSimulationWithoutPositionsIsPreserved(t *testing.T) {
-	payload, err := MarshalBacktestResult(&engine.BacktestResult{Executions: []*engine.Execution{{ID: "1"}}})
+	payload, err := MarshalBacktestResult(&engine.BacktestResult{Simulations: []*engine.SimulationResult{{ID: "1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

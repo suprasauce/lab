@@ -32,7 +32,7 @@ type backtestSimulation struct {
 	Positions []backtestPosition `json:"positions"`
 }
 
-// MarshalBacktestResult serializes each position with its history and executions.
+// MarshalBacktestResult serializes each simulation's positions, P&L history and trades.
 // Prices and realized P&L are in rupees with exact paise precision.
 func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 	if result == nil {
@@ -44,15 +44,18 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 	}
 	output := struct {
 		Simulations []backtestSimulation `json:"simulations"`
-	}{Simulations: make([]backtestSimulation, 0, len(result.Executions))}
-	for _, simulation := range result.Executions {
+	}{Simulations: make([]backtestSimulation, 0, len(result.Simulations))}
+	for _, simulation := range result.Simulations {
 		if simulation == nil {
-			return nil, fmt.Errorf("backtest execution is nil")
+			return nil, fmt.Errorf("backtest simulation is nil")
 		}
 		entry := backtestSimulation{ID: simulation.ID, Positions: make([]backtestPosition, 0, len(simulation.Positions))}
 		for _, position := range simulation.Positions {
 			if position == nil {
 				return nil, fmt.Errorf("backtest position is nil")
+			}
+			if position.Instrument == nil {
+				return nil, fmt.Errorf("backtest position instrument is nil")
 			}
 			trades := make([]backtestTrade, 0, len(position.Trades))
 			for _, trade := range position.Trades {
@@ -63,7 +66,7 @@ func MarshalBacktestResult(result *engine.BacktestResult) ([]byte, error) {
 				})
 			}
 			entry.Positions = append(entry.Positions, backtestPosition{
-				TradingSymbol: position.TradingSymbol,
+				TradingSymbol: position.Instrument.TradingSymbol,
 				Quantity:      position.Quantity, AveragePrice: json.Number(formatPrice(position.AveragePrice)),
 				RealizedPnL:   json.Number(formatPrice(position.RealizedPnL)),
 				UnrealizedPnL: json.Number(formatPrice(position.UnrealizedPnL)),

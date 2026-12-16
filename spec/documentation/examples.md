@@ -21,48 +21,48 @@ No manually supplied calendar or expiry-date guessing is needed.
 
 ```python
 def run(ctx):
-    expiries = ctx.get_expiries(
+    expiries = options.get_expiries(
         underlying="NIFTY", start="2026-01-01", end="2026-06-30",
         expiry_type="MONTHLY",
     )
     for expiry in expiries:
         ctx.state.clear()
         ctx.state["expiry"] = expiry
-        ctx.simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=trade)
+        simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=trade)
 
 
 def trade(ctx):
     expiry = ctx.state["expiry"]
-    dte = expiry.get_dte(ctx.date)
+    dte = expiry.get_dte(ctx.tick_date)
 
     if dte <= 21:
-        if ctx.time >= "15:15":
+        if ctx.tick_time >= "15:15":
             for name in ["call", "put"]:
                 symbol = ctx.state.get(name + "_symbol")
                 if symbol == None:
                     continue
-                positions = ctx.get_positions(symbol)
+                positions = get_positions(symbol)
                 if not positions or positions[0].quantity == 0:
                     continue
-                candle = ctx.get_candle(symbol)
+                candle = chart.get_candle(symbol)
                 if candle != None:
-                    ctx.place_trade(symbol, -positions[0].quantity, candle.open)
+                    place_trade(symbol, -positions[0].quantity, candle.open)
         return
 
-    if dte > 45 or ctx.time < "09:30" or ctx.state.get("entered", False):
+    if dte > 45 or ctx.tick_time < "09:30" or ctx.state.get("entered", False):
         return
 
-    call = ctx.option_chain("NIFTY", expiry.date, "CE", filter("delta", 0.20))
-    put = ctx.option_chain("NIFTY", expiry.date, "PE", filter("delta", 0.20))
+    call = options.get_trading_symbol("NIFTY", expiry.date, "CE", options.filter("delta", 0.20))
+    put = options.get_trading_symbol("NIFTY", expiry.date, "PE", options.filter("delta", 0.20))
     if call == None or put == None:
         return
-    call_candle = ctx.get_candle(call)
-    put_candle = ctx.get_candle(put)
+    call_candle = chart.get_candle(call)
+    put_candle = chart.get_candle(put)
     if call_candle == None or put_candle == None:
         return
 
-    ctx.place_trade(call, -1, call_candle.open)
-    ctx.place_trade(put, -1, put_candle.open)
+    place_trade(call, -1, call_candle.open)
+    place_trade(put, -1, put_candle.open)
     ctx.state.update({"entered": True, "call_symbol": call, "put_symbol": put})
 ```
 
@@ -85,31 +85,31 @@ def run(ctx):
     for i in range(181):
         day = date.add("2026-01-01", i)
         ctx.state.clear()
-        ctx.simulate(start_date=day, end_date=day, on_candle=trade)
+        simulate(start_date=day, end_date=day, on_candle=trade)
 
 
 def trade(ctx):
-    if ctx.time >= "15:15":
+    if ctx.tick_time >= "15:15":
         symbol = ctx.state.get("symbol")
         if symbol != None:
-            positions = ctx.get_positions(symbol)
-            candle = ctx.get_candle(symbol)
+            positions = get_positions(symbol)
+            candle = chart.get_candle(symbol)
             if positions and positions[0].quantity != 0 and candle != None:
-                ctx.place_trade(symbol, -positions[0].quantity, candle.open)
+                place_trade(symbol, -positions[0].quantity, candle.open)
         return
 
-    if ctx.time < "09:30" or "symbol" in ctx.state:
+    if ctx.tick_time < "09:30" or "symbol" in ctx.state:
         return
-    expiry = ctx.get_expiry("NIFTY", "WEEKLY", 0)
+    expiry = options.get_expiry("NIFTY", "WEEKLY", 0)
     if expiry == None:
         return
-    symbol = ctx.option_chain("NIFTY", expiry.date, "CE", filter("offset", 0))
+    symbol = options.get_trading_symbol("NIFTY", expiry.date, "CE", options.filter("offset", 0))
     if symbol == None:
         return
-    candle = ctx.get_candle(symbol)
+    candle = chart.get_candle(symbol)
     if candle == None:
         return
-    ctx.place_trade(symbol, -1, candle.open)
+    place_trade(symbol, -1, candle.open)
     ctx.state["symbol"] = symbol
 ```
 
@@ -153,19 +153,19 @@ the MCP tool `get_available_instruments()` before choosing dates.
 ```python
 def run(ctx):
     ctx.state.clear()
-    ctx.simulate("2019-01-01", "2026-12-08", on_candle=trade)
+    simulate("2019-01-01", "2026-12-08", on_candle=trade)
 
 def trade(ctx):
     s = ctx.state
-    minute = int(ctx.time[3:5])
+    minute = int(ctx.tick_time[3:5])
     boundary = minute % 15 == 0
     complete = boundary and s.get("count", 0) == 15
     close = s.get("close")
     if boundary:
         s["count"] = 0
-    if ctx.time == "09:15":
+    if ctx.tick_time == "09:15":
         s["count"] = 0
-    spot = ctx.get_candle("NIFTY")
+    spot = chart.get_candle("NIFTY")
     if spot != None:
         s["count"] = s.get("count", 0) + 1
         s["close"] = spot.close
@@ -184,7 +184,7 @@ def trade(ctx):
                 direction = -1
 
     if s.get("legs"):
-        if ctx.date >= s["expiry"] and ctx.time >= "15:15":
+        if ctx.tick_date >= s["expiry"] and ctx.tick_time >= "15:15":
             s["exiting"] = True
         if complete and fast != None and slow != None:
             if (s["side"] == 1 and fast < slow) or (s["side"] == -1 and fast > slow):
@@ -192,16 +192,16 @@ def trade(ctx):
         if s.get("exiting", False):
             remaining = []
             for symbol in s["legs"]:
-                p = ctx.get_positions(symbol)[0]
-                c = ctx.get_candle(symbol)
+                p = get_positions(symbol)[0]
+                c = chart.get_candle(symbol)
                 if p.quantity != 0:
                     if c != None:
-                        ctx.place_trade(symbol, -p.quantity, c.open)
-                    elif ctx.date == s["expiry"] and ctx.time == "15:29" and spot != None:
+                        place_trade(symbol, -p.quantity, c.open)
+                    elif ctx.tick_date == s["expiry"] and ctx.tick_time == "15:29" and spot != None:
                         parts = symbol.split("-")
                         strike = int(parts[2])
                         price = max(0, spot.close - strike) if parts[3] == "CE" else max(0, strike - spot.close)
-                        ctx.place_trade(symbol, -p.quantity, price)
+                        place_trade(symbol, -p.quantity, price)
                     else:
                         remaining.append(symbol)
             s["legs"] = remaining
@@ -217,28 +217,28 @@ def trade(ctx):
     if expiry == None:
         return
     typ = "PE" if direction == 1 else "CE"
-    short = ctx.option_chain("NIFTY", expiry.date, typ, filter("offset", -2 * direction))
-    hedge = ctx.option_chain("NIFTY", expiry.date, typ, filter("offset", -6 * direction))
+    short = options.get_trading_symbol("NIFTY", expiry.date, typ, options.filter("offset", -2 * direction))
+    hedge = options.get_trading_symbol("NIFTY", expiry.date, typ, options.filter("offset", -6 * direction))
     if short == None or hedge == None:
         return
-    a = ctx.get_candle(short)
-    b = ctx.get_candle(hedge)
+    a = chart.get_candle(short)
+    b = chart.get_candle(hedge)
     if a == None or b == None:
         return
-    ctx.place_trade(hedge, 1, b.open)
-    ctx.place_trade(short, -1, a.open)
+    place_trade(hedge, 1, b.open)
+    place_trade(short, -1, a.open)
     s.update({"legs": [short, hedge], "expiry": expiry.date, "side": direction, "exiting": False})
 
 def get_next_week_expiry(ctx):
-    nearest = ctx.get_expiry("NIFTY", "WEEKLY", 0)
+    nearest = options.get_expiry("NIFTY", "WEEKLY", 0)
     if nearest == None:
         return None
-    elapsed = nearest.get_dte("2018-01-01") - nearest.get_dte(ctx.date)
+    elapsed = nearest.get_dte("2018-01-01") - nearest.get_dte(ctx.tick_date)
     weekday = elapsed % 7
-    next_monday = date.add(ctx.date, 7 - weekday)
+    next_monday = date.add(ctx.tick_date, 7 - weekday)
     next_sunday = date.add(next_monday, 6)
     for offset in range(3):
-        expiry = ctx.get_expiry("NIFTY", "WEEKLY", offset)
+        expiry = options.get_expiry("NIFTY", "WEEKLY", offset)
         if expiry == None:
             return None
         if next_monday <= expiry.date and expiry.date <= next_sunday:

@@ -19,7 +19,7 @@ You can choose any function name. Lab passes one argument, the same
 ## Registering a callback
 
 Pass the function itself to the `on_candle` parameter of
-[`ctx.simulate()`](simulation.md). Each simulation can use a different callback.
+[`simulate()`](simulation.md). Each simulation can use a different callback.
 
 Use `on_candle=trade`. Writing `trade(ctx)` here would call the function
 immediately, before the simulation starts.
@@ -39,14 +39,14 @@ This callback saves the opening price of NIFTY's 09:30 candle in
 
 ```python
 def run(ctx):
-    ctx.simulate("2026-01-05", "2026-01-05", on_candle=record_price)
+    simulate("2026-01-05", "2026-01-05", on_candle=record_price)
 
 
 def record_price(ctx):
-    if ctx.time != "09:30":
+    if ctx.tick_time != "09:30":
         return
 
-    candle = ctx.get_candle("NIFTY")
+    candle = chart.get_candle("NIFTY")
     if candle != None:
         ctx.state["price_at_0930"] = candle.open
 ```

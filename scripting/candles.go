@@ -9,15 +9,17 @@ import (
 	"optionsbacktest/models"
 )
 
-func (c *strategyContext) getCandle(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if c.running || c.execution == nil {
-		return nil, fmt.Errorf("get_candle is only available during on_candle")
+func getCandle(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	c, ok := getStrategyContext(thread)
+	if !ok || c.running || c.execution == nil {
+		return nil, fmt.Errorf("%s is only available during on_candle", b.Name())
 	}
 	var symbol string
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "tradingsymbol", &symbol); err != nil {
 		return nil, err
 	}
-	candle, err := c.execution.GetCandle(symbol)
+	// TODO: Route chart.get_candle through ChartService once it uses the execution's market data service.
+	candle, err := c.execution.MarketData.GetCandle(symbol, c.execution.Time)
 	if err != nil {
 		return nil, err
 	}

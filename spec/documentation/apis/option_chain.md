@@ -5,7 +5,7 @@ all arguments are required. Positional and keyword calls are supported. Invalid
 arguments and operational errors abort execution; None/[] are normal no-match
 results only in the cases specified below. No API starts external ingestion.
 
-## ctx.get_expiries(underlying, start, end, expiry_type="") -> list[expiry]
+## options.get_expiries(underlying, start, end, expiry_type="") -> list[expiry]
 
 Discover stored expiry dates, only during run outside simulations.
 
@@ -23,22 +23,22 @@ A January expiry's 45-DTE simulation may begin in December of the preceding year
 
 ```python
 def run(ctx):
-    expiries = ctx.get_expiries(underlying="NIFTY", start="2026-01-01", end="2026-06-30", expiry_type="MONTHLY")
+    expiries = options.get_expiries(underlying="NIFTY", start="2026-01-01", end="2026-06-30", expiry_type="MONTHLY")
     for expiry in expiries:
         ctx.state.clear()
         ctx.state["expiry"] = expiry
-        ctx.simulate(date.add(expiry.date, -45), expiry.date, on_candle=trade)
+        simulate(date.add(expiry.date, -45), expiry.date, on_candle=trade)
 
 
 def trade(ctx):
-    dte = ctx.state["expiry"].get_dte(ctx.date)
+    dte = ctx.state["expiry"].get_dte(ctx.tick_date)
 ```
 
-## ctx.get_expiry(underlying, expiry_type, offset) -> expiry or None
+## options.get_expiry(underlying, expiry_type, offset) -> expiry or None
 
 Callback-only nearest-expiry lookup. Required `underlying: str` (nonblank),
 `expiry_type: str` (MONTHLY or WEEKLY, case-insensitive), `offset: int`; no defaults.
-Base offset 0 is the nearest stored matching expiry >= ctx.date, including today.
+Base offset 0 is the nearest stored matching expiry >= ctx.tick_date, including today.
 Positive/negative offsets move through stored rows relative to that base, not
 calendar months/weeks. WEEKLY includes monthly rows. None means no base or the
 requested offset falls outside available rows; an unknown underlying also yields
@@ -48,9 +48,9 @@ a cached expiry object never changes itself.
 
 ```python
 # Callback fragment.
-expiry = ctx.get_expiry(underlying="NIFTY", expiry_type="WEEKLY", offset=0)
+expiry = options.get_expiry(underlying="NIFTY", expiry_type="WEEKLY", offset=0)
 if expiry != None:
-    dte = expiry.get_dte(date=ctx.date)
+    dte = expiry.get_dte(date=ctx.tick_date)
 ```
 
 ## Expiry value and expiry.get_dte(date) -> int
@@ -62,7 +62,7 @@ Zero on expiry, negative after expiry. Can be called in run or callback; invalid
 date/type/arguments raise errors. Example: `expiry.get_dte("2026-01-01")` on an
 expiry dated 2026-01-29 returns 28. Expiry values are unhashable (not dict keys).
 
-## filter(type, value, tolerance=omitted) -> filter
+## options.filter(type, value, tolerance=omitted) -> filter
 
 Global immutable selection request; available during loading, run, or callback.
 Required `type: str` (exactly "offset", "delta", or "price") and `value: int|float`;
@@ -75,10 +75,10 @@ Construction performs no DB access. Tolerance is validated during construction.
 The result has no exposed attributes and is unhashable.
 
 ```python
-selection = filter(type="delta", value=0.20, tolerance=0.05)
+selection = options.filter(type="delta", value=0.20, tolerance=0.05)
 ```
 
-## ctx.option_chain(underlying, expiry, option_type, filter) -> str or None
+## options.get_trading_symbol(underlying, expiry, option_type, filter) -> str or None
 
 Select a trading symbol, callback-only. All parameters required:
 
@@ -87,7 +87,7 @@ Select a trading symbol, callback-only. All parameters required:
 | underlying | str | Nonempty exact stored underlying symbol. |
 | expiry | str | ISO expiry date, e.g. expiry_object.date; not the expiry object. |
 | option_type | str | Exactly "CE" or "PE". |
-| filter | filter | Construct using the global filter(type, value). |
+| filter | filter | Construct using options.filter(type, value). |
 
 First requires a matching expiry with option_chain_fetched=true. Missing expiry
 or false flag raises "option chain not available", even if some contracts exist.
@@ -100,10 +100,10 @@ current data/contract under the rules below. Fetch/check its candle separately.
 
 ```python
 # Callback fragment.
-expiry = ctx.get_expiry("NIFTY", "MONTHLY", 0)
+expiry = options.get_expiry("NIFTY", "MONTHLY", 0)
 if expiry != None:
-    symbol = ctx.option_chain(underlying="NIFTY", expiry=expiry.date, option_type="CE", filter=filter("offset", 2))
-    candle = ctx.get_candle(symbol) if symbol != None else None
+    symbol = options.get_trading_symbol(underlying="NIFTY", expiry=expiry.date, option_type="CE", filter=options.filter("offset", 2))
+    candle = chart.get_candle(symbol) if symbol != None else None
 ```
 
 ### Offset selection
@@ -138,7 +138,7 @@ Delta calculations are not exposed directly as a Starlark API.
 
 ### Price selection
 
-filter("price", value) constructs a request, but selection raises
+options.filter("price", value) constructs a request, but selection raises
 "price selection is not implemented" after the chain-availability check.
 Do not generate price-filter strategies as though supported.
 

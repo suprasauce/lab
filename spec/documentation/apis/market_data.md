@@ -1,6 +1,6 @@
 # Market data and indicators
 
-Topic: `market_data`. The callback passed to ctx.simulate receives ctx, not an
+Topic: `market_data`. The callback passed to simulate receives ctx, not an
 instrument candle. Each callback represents one minute in Asia/Kolkata.
 
 Before choosing instruments or dates, call the MCP tool
@@ -8,7 +8,7 @@ Before choosing instruments or dates, call the MCP tool
 do not guarantee every candle exists. Known contracts can have zero candles or
 missing minutes; no data is fetched automatically during a backtest.
 
-## ctx.get_candle(tradingsymbol) -> candle or None
+## chart.get_candle(tradingsymbol) -> candle or None
 
 Read current one-minute OHLC. Required `tradingsymbol: str` identifies a stored
 underlying or option; no defaults. Callback-only. Metadata resolves underlyings
@@ -21,21 +21,20 @@ Returns a frozen candle snapshot with exactly these attributes:
 | timestamp | str | Start time in RFC3339 IST, e.g. 2026-01-01T09:19:00+05:30. |
 | open, high, low, close | float | Prices in rupees. |
 
-At ctx.time "09:19", it exposes **09:19–09:20**, not the previous completed minute.
+At ctx.tick_time "09:19", it exposes **09:19–09:20**, not the previous completed minute.
 There is no volume, start_time, timeframe, instrument metadata, or history attribute.
 A missing current row returns None; no prior/later candle is substituted.
 Errors: outside callback, wrong arguments, unknown symbol, or database/scan failure.
 
 ```python
 # Callback fragment.
-candle = ctx.get_candle(tradingsymbol="NIFTY")
+candle = chart.get_candle(tradingsymbol="NIFTY")
 if candle != None:
     opening_price = candle.open
 ```
 
-An open position also exposes a snapshot through position.candle, loaded before the
-callback. It is None when that current minute is missing or the position is closed.
-Get fresh position values after a trade; see [trading](trading.md).
+Use `chart.get_candle(symbol)` whether or not you have an open position.
+[Position snapshots](trading.md) contain accounting data only.
 
 ## Candle freedom, look-ahead, and intrabar responsibility
 
@@ -84,7 +83,7 @@ ema15 = chart.ema("NIFTY", 9, "15m")
   window containing all 5 or 15 consecutive minutes, respectively, contributes; incomplete windows
   are skipped, never filled. Pre/post-market rows are ignored.
 - Uses windows whose end <= ctx's full simulation timestamp. At 09:20 it can use
-  09:15–09:20; at 09:19 it cannot. Current-minute get_candle has different semantics.
+  09:15–09:20; at 09:19 it cannot. Current-minute chart.get_candle has different semantics.
 - For "15m", windows are 09:15-09:30, 09:30-09:45, etc. At 09:30 the first
   window contributes; at 09:15 only earlier sessions' completed bars can contribute.
 - Seeds from the earliest complete stored bar's Close, **not** an SMA of period bars.

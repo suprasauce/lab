@@ -64,7 +64,7 @@ func TestExposureChangesPreserveCompletedCandleMarks(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := e.Positions[0]
-		p.Candle.Close = 11000
+		p.CurrentCandle.Close = 11000
 		if err := e.advance(marketTime(9, 16)); err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestExposureChangesPreserveCompletedCandleMarks(t *testing.T) {
 		if _, err := e.PlaceTrade("NIFTY", -5*direction, 13000); err != nil {
 			t.Fatal(err)
 		}
-		if p.Quantity != -2*direction || p.AveragePrice != 13000 || p.UnrealizedPnL != 0 || p.Candle == nil {
+		if p.Quantity != -2*direction || p.AveragePrice != 13000 || p.UnrealizedPnL != 0 || p.CurrentCandle == nil {
 			t.Fatal("crossing zero did not reset cost and unrealized P&L")
 		}
 		if err := e.advance(marketTime(9, 17)); err != nil {

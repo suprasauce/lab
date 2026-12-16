@@ -4,7 +4,7 @@ Topic: `trading`. All three functions below require an active simulation callbac
 All parameters are required; there are no defaults. Positional and keyword calls
 are supported. Incorrect arguments or repository failures abort the backtest.
 
-## ctx.place_trade(tradingsymbol, quantity, price) -> str
+## place_trade(tradingsymbol, quantity, price) -> str
 
 Execute immediately at the supplied price; return the recorded trade ID.
 
@@ -29,9 +29,9 @@ object is returned, and there is no script API for retrieving trades by ID.
 ```python
 # Callback fragment: one NIFTY unit round trip, without repeated entries.
 if not ctx.state.get("entered", False):
-    candle = ctx.get_candle("NIFTY")
+    candle = chart.get_candle("NIFTY")
     if candle != None:
-        trade_id = ctx.place_trade(tradingsymbol="NIFTY", quantity=1, price=candle.open)
+        trade_id = place_trade(tradingsymbol="NIFTY", quantity=1, price=candle.open)
         ctx.state["entered"] = True
 ```
 
@@ -39,7 +39,7 @@ Multi-leg calls are sequential, not atomic. If a later leg fails, the earlier
 trade already changed the execution; the worker records a failed backtest rather
 than committing successful result output. Check both entry candles before trading.
 
-## ctx.get_positions(tradingsymbol) -> list[position]
+## get_positions(tradingsymbol) -> list[position]
 
 Required `tradingsymbol: str`, no default. Returns [] if never traded in this
 simulation, otherwise a one-element list containing that symbol's position,
@@ -55,28 +55,34 @@ Position snapshots are frozen and expose exactly:
 | quantity | int | Current signed lots (options) or units (underlyings). |
 | average_price | float | Weighted entry price in rupees; retained on a full close. |
 | realized_pnl | float | Cumulative realized rupee P&L across closes/reopens. |
-| candle | candle or None | Current full one-minute candle when open and available; None when closed/missing. |
 
-No tradingsymbol, trade list, entry_time, exit_price, or unrealized_pnl attributes
-are exposed on this value. Re-fetch after a trade; an old snapshot does not update.
+Use `chart.get_candle(symbol)` to read the current candle separately.
+Call `get_positions(symbol)` again after a trade to refresh the snapshot.
 
 ```python
 # Callback fragment: close all exposure at current Open, retrying missing candles.
-positions = ctx.get_positions(tradingsymbol="NIFTY")
-candle = ctx.get_candle("NIFTY")
+positions = get_positions(tradingsymbol="NIFTY")
+candle = chart.get_candle("NIFTY")
 if positions and positions[0].quantity != 0 and candle != None:
-    ctx.place_trade("NIFTY", -positions[0].quantity, candle.open)
+    place_trade("NIFTY", -positions[0].quantity, candle.open)
 ```
 
-## ctx.get_lot_size(tradingsymbol) -> int
+## instrument.get(tradingsymbol) -> instrument
 
-Required `tradingsymbol: str`, no default. Returns the option expiry's stored lot
-size (underlying units per lot), or 1 for an underlying. Requires no position or
-current candle. Unknown symbols and DB failures raise errors.
+Pass a trading symbol during a callback to get a read-only snapshot. The lookup
+requires neither a position nor a candle. Unknown symbols and database failures
+raise errors. Reading the snapshot's attributes makes no further database calls.
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| trading_symbol | str | Exact trading symbol. |
+| lot_size | int | Units per lot for the option expiry, or 1 for an underlying. |
+| is_option | bool | True for an option contract and False for an underlying. |
 
 ```python
 # Callback fragment.
-units_per_lot = ctx.get_lot_size(tradingsymbol="NIFTY")  # 1
+asset = instrument.get(tradingsymbol="NIFTY")
+units_per_lot = asset.lot_size  # 1
 ```
 
 ## Position accounting
@@ -93,17 +99,19 @@ One position per exact trading symbol per simulation, reused after closing:
 
 For signed closed quantity q, realized P&L is
 `(exit_price - average_price) * q * multiplier`, where multiplier is option lot
-size or 1 for underlying. Selling one option lot uses -1, never -get_lot_size().
+size or 1 for an underlying. To sell one option lot, pass `quantity=-1`.
 
 Unrealized P&L at a script-chosen price can be calculated as follows:
 
 ```python
-# Callback fragment, using a fresh position and its current Close.
+# Calculate P&L at the current candle's close.
 symbol = "NIFTY"
-positions = ctx.get_positions(symbol)
-if positions and positions[0].quantity != 0 and positions[0].candle != None:
+positions = get_positions(symbol)
+candle = chart.get_candle(symbol)
+if positions and positions[0].quantity != 0 and candle != None:
     position = positions[0]
-    unrealized = (position.candle.close - position.average_price) * position.quantity * ctx.get_lot_size(symbol)
+    asset = instrument.get(symbol)
+    unrealized = (candle.close - position.average_price) * position.quantity * asset.lot_size
 ```
 
 Internal accounting marks the previous completed candle Close, not the callback's

@@ -54,14 +54,14 @@ func getStrategyContext(thread *starlark.Thread) (*strategyContext, bool) {
 
 // Run calls run(ctx) once; each simulation supplies its own candle callback.
 func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestResult, error) {
-	result := &engine.BacktestResult{Executions: make([]*engine.Execution, 0)}
+	result := &engine.BacktestResult{Simulations: make([]*engine.SimulationResult, 0)}
 	c := &strategyContext{ctx: ctx, engine: e, running: true, state: starlark.NewDict(0)}
 	runThread := newStrategyThread(s.filename, c)
 	callbackThread := newStrategyThread(s.filename+":on_candle", c)
 	c.simulateRange = func(start, end time.Time, onCandle starlark.Callable) error {
 		c.running = false
 		defer func() { c.running = true; c.execution = nil }()
-		cycle, err := e.Simulate(ctx, strconv.Itoa(len(result.Executions)+1), start, end, func(execution *engine.Execution) error {
+		simulation, err := e.Simulate(ctx, strconv.Itoa(len(result.Simulations)+1), start, end, func(execution *engine.Execution) error {
 			c.execution = execution
 			_, err := starlark.Call(callbackThread, onCandle, starlark.Tuple{c}, nil)
 			if err != nil {
@@ -69,8 +69,8 @@ func (s *Script) Run(ctx context.Context, e *engine.Engine) (*engine.BacktestRes
 			}
 			return nil
 		})
-		if cycle != nil {
-			result.Executions = append(result.Executions, cycle.Executions...)
+		if simulation != nil {
+			result.Simulations = append(result.Simulations, simulation)
 		}
 		return err
 	}
@@ -92,7 +92,13 @@ func scriptBuiltins() starlark.StringDict {
 			"get_trading_symbol": starlark.NewBuiltin("options.get_trading_symbol", getTradingSymbol),
 			"filter":             starlark.NewBuiltin("options.filter", newFilter),
 		}),
-		"chart": starlarkstruct.FromStringDict(starlark.String("chart"), starlark.StringDict{"ema": starlark.NewBuiltin("chart.ema", ema)}),
-		"date":  starlarkstruct.FromStringDict(starlark.String("date"), starlark.StringDict{"add": starlark.NewBuiltin("date.add", addDate)}),
+		"chart": starlarkstruct.FromStringDict(starlark.String("chart"), starlark.StringDict{
+			"get_candle": starlark.NewBuiltin("chart.get_candle", getCandle),
+			"ema":        starlark.NewBuiltin("chart.ema", ema),
+		}),
+		"instrument": starlarkstruct.FromStringDict(starlark.String("instrument"), starlark.StringDict{
+			"get": starlark.NewBuiltin("instrument.get", getInstrument),
+		}),
+		"date": starlarkstruct.FromStringDict(starlark.String("date"), starlark.StringDict{"add": starlark.NewBuiltin("date.add", addDate)}),
 	}
 }

@@ -38,7 +38,8 @@ func (e *Engine) GetExpiries(ctx context.Context, symbol string, start, end time
 }
 
 // Simulate executes an inclusive calendar-date range with fresh runtime state.
-func (e *Engine) Simulate(ctx context.Context, simulationID string, startDate, endDate time.Time, onCandle func(*Execution) error) (*BacktestResult, error) {
+// Once execution starts, errors return the partial result alongside the error.
+func (e *Engine) Simulate(ctx context.Context, simulationID string, startDate, endDate time.Time, onCandle func(*Execution) error) (*SimulationResult, error) {
 	if onCandle == nil {
 		return nil, fmt.Errorf("on_candle callback is required")
 	}
@@ -56,7 +57,7 @@ func (e *Engine) Simulate(ctx context.Context, simulationID string, startDate, e
 		}
 		return onCandle(execution)
 	})
-	result := &BacktestResult{Executions: []*Execution{execution}}
+	result := execution.finish()
 	if err != nil {
 		return result, fmt.Errorf("simulation %s through %s: %w", startDate.Format(time.DateOnly), endDate.Format(time.DateOnly), err)
 	}

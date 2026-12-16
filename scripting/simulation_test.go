@@ -41,8 +41,43 @@ def on_candle(ctx):
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Executions) != 2 {
+	if len(result.Simulations) != 2 {
 		t.Fatalf("result: %+v", result)
+	}
+}
+
+func TestCallbackFailureKeepsCompletedAndPartialResults(t *testing.T) {
+	script, err := LoadSource("partial.star", `
+def run(ctx):
+    simulate("2026-08-15", "2026-08-15", on_candle=skip)
+    simulate("2026-08-15", "2026-08-15", on_candle=trade)
+
+def skip(ctx):
+    pass
+
+def trade(ctx):
+    place_trade("NIFTY", 1, 100)
+    if chart.get_candle("NIFTY") == None:
+        fail("missing market candle")
+    fail("stop after trade")
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := script.Run(t.Context(), newFixture(t).engine)
+	if err == nil || !strings.Contains(err.Error(), "stop after trade") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result.Simulations) != 2 {
+		t.Fatalf("expected both simulation results, got %+v", result)
+	}
+	first, partial := result.Simulations[0], result.Simulations[1]
+	if first.ID != "1" || len(first.Positions) != 0 || partial.ID != "2" || len(partial.Positions) != 1 {
+		t.Fatalf("unexpected results: %+v, %+v", first, partial)
+	}
+	p := partial.Positions[0]
+	if p.CurrentCandle != nil || p.Quantity != 1 || len(p.Trades) != 1 || p.Trades[0].ID != "2/1" {
+		t.Fatalf("incorrect partial position after cleanup: %+v", p)
 	}
 }
 
@@ -103,7 +138,7 @@ func TestEmptyExpiryDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Executions) != 0 {
+	if len(result.Simulations) != 0 {
 		t.Fatal("simulated an unrequested expiry")
 	}
 }
@@ -186,8 +221,8 @@ def on_candle(ctx):
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(result.Executions) != 2 || result.Executions[0].ID != "1" || result.Executions[1].ID != "2" || result.Executions[0] == result.Executions[1] {
-			t.Fatalf("simulation IDs or state leaked: %+v", result.Executions)
+		if len(result.Simulations) != 2 || result.Simulations[0].ID != "1" || result.Simulations[1].ID != "2" || result.Simulations[0] == result.Simulations[1] {
+			t.Fatalf("simulation IDs or state leaked: %+v", result.Simulations)
 		}
 	}
 }
@@ -222,8 +257,8 @@ def on_candle(ctx):
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Executions) != 1 || result.Executions[0].ID != "1" {
-				t.Fatalf("expected one independent simulation, got %+v", result.Executions)
+			if len(result.Simulations) != 1 || result.Simulations[0].ID != "1" {
+				t.Fatalf("expected one independent simulation, got %+v", result.Simulations)
 			}
 		})
 	}

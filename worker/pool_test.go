@@ -93,10 +93,11 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}))
 		mock.ExpectQuery("FROM lab.option_contracts").WithArgs("NIFTY-20260127-22650-CE").
 			WillReturnRows(workerContractRows())
-		mock.ExpectQuery("FROM lab.option_candles").WithArgs(int64(101), "1m", session, session.AddDate(0, 0, 1).Add(-time.Microsecond)).
-			WillReturnRows(workerCandleRows().
-				AddRow(start, "1m", 10000, 10000, 10000, 10000, 0).
-				AddRow(start.Add(time.Minute), "1m", 8000, 8000, 8000, 8000, 0))
+		for minute, price := range []int{10000, 8000} {
+			at := start.Add(time.Duration(minute) * time.Minute)
+			mock.ExpectQuery("FROM lab.option_candles").WithArgs(int64(101), "1m", at, at).
+				WillReturnRows(workerCandleRows().AddRow(at, "1m", price, price, price, price, 0))
+		}
 	}
 	var payload map[string]any
 	mock.ExpectExec(regexp.QuoteMeta(repository.QueryUpdateBacktest)).
