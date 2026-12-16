@@ -1,32 +1,23 @@
-##############
+Global
+├── simulate()
+├── place_trade()
+├── get_positions()
+└── get_lot_size()
 
-Need to support this kind of strategy too, i think i should also add
-india vix as underlying, this way below can be performed
+chart
+├── get_candle()
+└── ema()
 
+options
+├── get_expiries()
+├── get_expiry()
+├── get_trading_symbol()
+└── filter()
 
-Backtest for the weekend: does India VIX rising on a green Nifty day tell you anything about the next session?
+date
+└── add()
 
-Friday was one of those days. Nifty closed +0.79%, and India VIX rose 2.23% to 14.85. Most people treat VIX as a fear gauge that falls when the market rises, so the exceptions are worth studying.
-
-The setup:
-1. Take daily Nifty closes and India VIX closes for at least the last 3 years.
-2. Mark every day where Nifty closed higher AND India VIX closed higher.
-3. As a comparison group, mark days where Nifty closed higher AND India VIX closed lower.
-4. For each day, record the next session's Nifty move (open-to-close and close-to-close), the next session's high-to-low range, and the change in India VIX.
-
-What to measure:
-- How often this "VIX up, Nifty up" day happens.
-- Average next-day range for the exception days vs the comparison group.
-- Whether the result changes when India VIX was below 13, between 13 and 16, or above 16.
-
-#######################################
-3. Engineering conclusion
-The combination of the new results structure, linear merge and batching works reliably across all six tested scenarios.
-
-I would add the following guidelines to your research documentation:
-- Query heavy historical metrics in batches of 100 simulations.
-- Reduce batch size on timeout.
-- Aggregate batch results on the client side.
-- Avoid sorting histories that are already chronologically ordered.
-- Include unclosed positions when calculating risk metrics.
-The measured response times include communication and JSON processing overhead. One orchestration call also reached its tool-call limit, so I completed the final backtest in a separate call.
+ctx
+├── state
+├── tick_date
+└── tick_time
