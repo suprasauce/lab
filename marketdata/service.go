@@ -13,16 +13,29 @@ import (
 )
 
 type Service struct {
-	ctx  context.Context
-	repo *repository.Repository
+	ctx   context.Context
+	repo  *repository.Repository
+	cache cache
 }
 
 func New(ctx context.Context, repo *repository.Repository) *Service {
-	return &Service{ctx: ctx, repo: repo}
+	return &Service{ctx: ctx, repo: repo, cache: newCache()}
 }
 
-// GetInstrument checks for an underlying before looking up an option contract.
+// GetInstrument returns shared, read-only metadata for this execution.
 func (s *Service) GetInstrument(symbol string) (*models.Instrument, error) {
+	if asset := s.cache.instruments[symbol]; asset != nil {
+		return asset, nil
+	}
+	asset, err := s.resolveInstrument(symbol)
+	if err != nil {
+		return nil, err
+	}
+	s.cache.instruments[symbol] = asset
+	return asset, nil
+}
+
+func (s *Service) resolveInstrument(symbol string) (*models.Instrument, error) {
 	underlying, err := s.repo.GetUnderlying(s.ctx, symbol)
 	if err == nil {
 		return &models.Instrument{TradingSymbol: symbol, Underlying: &underlying}, nil
@@ -49,24 +62,33 @@ func (s *Service) GetCandle(symbol string, at time.Time) (*models.Candle, error)
 // GetInstrumentCandle reads the requested minute for a resolved instrument, or nil for a gap.
 func (s *Service) GetInstrumentCandle(instrument *models.Instrument, at time.Time) (*models.Candle, error) {
 	at = at.Truncate(time.Minute)
-	var candles []models.Candle
-	var err error
-	// The option range includes its end, while the underlying range excludes it.
+	var key candleKey
 	switch {
 	case instrument == nil:
 		return nil, errors.New("missing instrument")
 	case instrument.IsOption():
-		candles, err = s.repo.GetOptionCandles(s.ctx, instrument.Contract.ID, at, at, models.Timeframe1m)
+		key = candleKey{id: instrument.Contract.ID, isOption: true}
 	case instrument.Underlying != nil:
-		candles, err = s.repo.GetUnderlyingCandles(s.ctx, instrument.Underlying.ID, at, at.Add(time.Minute), models.Timeframe1m)
+		key = candleKey{id: instrument.Underlying.ID}
 	default:
 		return nil, fmt.Errorf("missing metadata for %q", instrument.TradingSymbol)
+	}
+	if window := s.cache.window(key, at); window != nil {
+		return window.candle(at), nil
+	}
+	start := marketDay(at)
+	end := start.AddDate(0, 0, candleWindowDays)
+	var rows []models.Candle
+	var err error
+	if key.isOption {
+		// Option queries include the end timestamp. Keep the next window exclusive.
+		rows, err = s.repo.GetOptionCandles(s.ctx, key.id, start, end.Add(-time.Microsecond), models.Timeframe1m)
+	} else {
+		rows, err = s.repo.GetUnderlyingCandles(s.ctx, key.id, start, end, models.Timeframe1m)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("current candle for %q: %w", instrument.TradingSymbol, err)
 	}
-	if len(candles) == 0 || !candles[0].Timestamp.Equal(at) {
-		return nil, nil
-	}
-	return &candles[0], nil
+	window := s.cache.storeWindow(key, start, end, rows)
+	return window.candle(at), nil
 }

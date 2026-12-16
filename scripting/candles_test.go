@@ -4,7 +4,55 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+
+	"optionsbacktest/internal/enginetest"
 )
+
+func TestScriptAndOpenPositionShareMarketData(t *testing.T) {
+	e, mock := enginetest.NewMock(t)
+	location, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 1, 5, 0, 0, 0, 0, location)
+	open := day.Add(9*time.Hour + 15*time.Minute)
+	expectSession(mock, open)
+	// Only one instrument lookup and one candle range query for all 375 callbacks.
+	mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(7, "NIFTY"))
+	rows := sqlmock.NewRows(candleColumns())
+	for i := range 375 {
+		rows.AddRow(candleRow(open.Add(time.Duration(i)*time.Minute), int64(10000+i))...)
+	}
+	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(7, "1m", day, day.AddDate(0, 0, 7)).
+		WillReturnRows(rows)
+	script, err := LoadSource("cache.star", `
+def run(ctx):
+    simulate("2026-01-05", "2026-01-05", on_candle=trade)
+
+def trade(ctx):
+    asset = instrument.get("NIFTY")
+    candle = chart.get_candle(asset.trading_symbol)
+    if candle == None or candle.timestamp[11:16] != ctx.tick_time:
+        fail("wrong candle for tick", ctx.tick_time)
+    if ctx.tick_time == "09:15":
+        place_trade(asset.trading_symbol, 1, candle.open)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := script.Run(t.Context(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fixture adds 50 paise to each open for the close.
+	if got := result.Simulations[0].Positions[0].UnrealizedPnL; got != 374+50 {
+		t.Fatalf("unexpected final mark: %d", got)
+	}
+}
 
 func TestCurrentCandleAndImmediatePriceExecution(t *testing.T) {
 	f := newFixture(t)
