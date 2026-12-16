@@ -42,7 +42,7 @@ func (e *Execution) finish() *SimulationResult {
 	return &SimulationResult{ID: e.ID, Positions: e.Positions}
 }
 
-// PlaceTrade executes immediately at the script-supplied price in paise.
+// PlaceTrade executes signed units at the supplied price in paise.
 func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price models.Price) (string, error) {
 	trade := models.Trade{SimulationID: e.ID, TradingSymbol: tradingSymbol, Quantity: quantity, Price: price, Timestamp: e.Time}
 	if err := trade.Validate(); err != nil {
@@ -55,7 +55,22 @@ func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price model
 			break
 		}
 	}
-	if position != nil && position.Quantity != 0 {
+	isNew := position == nil
+	if isNew {
+		instrument, err := e.MarketData.GetInstrument(tradingSymbol)
+		if err != nil {
+			return "", fmt.Errorf("resolve instrument %q: %w", tradingSymbol, err)
+		}
+		position = &models.Position{SimulationID: e.ID, Instrument: instrument}
+	}
+	lotSize := position.Instrument.LotSize()
+	if lotSize <= 0 {
+		return "", fmt.Errorf("invalid lot size %d for %q", lotSize, tradingSymbol)
+	}
+	if quantity%lotSize != 0 {
+		return "", fmt.Errorf("quantity %d for %q must be a multiple of lot size %d", quantity, tradingSymbol, lotSize)
+	}
+	if position.Quantity != 0 {
 		previousQuantity := position.Quantity
 		previousSize, tradeSize := previousQuantity, quantity
 		if previousSize < 0 {
@@ -76,7 +91,7 @@ func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price model
 			if tradeSize < previousSize {
 				closedQuantity = -quantity
 			}
-			position.RealizedPnL += (price - position.AveragePrice) * models.Price(closedQuantity) * models.Price(position.Instrument.LotSize())
+			position.RealizedPnL += (price - position.AveragePrice) * models.Price(closedQuantity)
 			position.Quantity += quantity
 			if tradeSize < previousSize {
 				// Retain only the completed-candle mark of the remaining exposure.
@@ -92,14 +107,6 @@ func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price model
 			}
 		}
 	} else {
-		isNew := position == nil
-		if isNew {
-			instrument, err := e.MarketData.GetInstrument(tradingSymbol)
-			if err != nil {
-				return "", fmt.Errorf("resolve instrument %q: %w", tradingSymbol, err)
-			}
-			position = &models.Position{SimulationID: e.ID, Instrument: instrument}
-		}
 		candle, err := e.MarketData.GetInstrumentCandle(position.Instrument, e.Time)
 		if err != nil {
 			return "", err
@@ -142,7 +149,7 @@ func (e *Execution) advance(at time.Time) error {
 			}
 			position.CurrentCandle = candle
 			if completed != nil && completed.Timestamp.Add(candleInterval).Equal(at) {
-				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity) * models.Price(position.Instrument.LotSize())
+				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity)
 			}
 		}
 		position.PnLHistory = appendPnLChange(position.PnLHistory, at, position.RealizedPnL, position.UnrealizedPnL)

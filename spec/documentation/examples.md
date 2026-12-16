@@ -61,8 +61,8 @@ def trade(ctx):
     if call_candle == None or put_candle == None:
         return
 
-    place_trade(call, -1, call_candle.open)
-    place_trade(put, -1, put_candle.open)
+    place_trade(call, -get_lot_size(call), call_candle.open)
+    place_trade(put, -get_lot_size(put), put_candle.open)
     ctx.state.update({"entered": True, "call_symbol": call, "put_symbol": put})
 ```
 
@@ -109,7 +109,7 @@ def trade(ctx):
     candle = chart.get_candle(symbol)
     if candle == None:
         return
-    place_trade(symbol, -1, candle.open)
+    place_trade(symbol, -get_lot_size(symbol), candle.open)
     ctx.state["symbol"] = symbol
 ```
 
@@ -225,8 +225,8 @@ def trade(ctx):
     b = chart.get_candle(hedge)
     if a == None or b == None:
         return
-    place_trade(hedge, 1, b.open)
-    place_trade(short, -1, a.open)
+    place_trade(hedge, get_lot_size(hedge), b.open)
+    place_trade(short, -get_lot_size(short), a.open)
     s.update({"legs": [short, hedge], "expiry": expiry.date, "side": direction, "exiting": False})
 
 def get_next_week_expiry(ctx):

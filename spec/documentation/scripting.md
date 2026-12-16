@@ -45,7 +45,7 @@ Lab groups its APIs by the tasks they help you perform.
 | Market data | Read historical market data. | [market_data.md](apis/market_data.md) |
 | Indicators | Calculate technical indicators. | [indicators.md](apis/indicators.md) |
 | Trading | Execute trades and manage positions. | [trading.md](apis/trading.md) |
-| Instruments | Look up instrument details such as lot size. | [instruments.md](apis/instruments.md) |
+| Lot size | Look up units per lot with `get_lot_size(symbol)`. | [trading.md](apis/trading.md) |
 | Option chain | Find expiries and select option contracts. | [option_chain.md](apis/option_chain.md) |
 
 [Documentation index](overview.md)

@@ -6,7 +6,7 @@ import (
 )
 
 // Trade records one fill belonging to a simulation's position for a trading symbol.
-// Quantity is signed lots for options and units for underlyings.
+// Quantity is in signed units. Options trade in multiples of the contract lot size.
 type Trade struct {
 	ID            string
 	SimulationID  string

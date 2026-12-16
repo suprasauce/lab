@@ -26,11 +26,13 @@ def run(ctx):
         simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 
 def on_candle(ctx):
+    symbol = "NIFTY-20260127-22650-CE"
     if ctx.tick_time == "09:15":
-        ctx.state["entry"] = place_trade(tradingsymbol="NIFTY-20260127-22650-CE", quantity=-1, price=100)
+        ctx.state["entry"] = place_trade(tradingsymbol=symbol, quantity=-get_lot_size(symbol), price=100)
     if ctx.tick_time == "09:16":
         if "entry" in ctx.state:
-            place_trade(tradingsymbol="NIFTY-20260127-22650-CE", quantity=1, price=80)
+            position = get_positions(symbol)[0]
+            place_trade(tradingsymbol=symbol, quantity=-position.quantity, price=80)
 `
 
 func newPoolTest(t *testing.T) (*WorkerPool, sqlmock.Sqlmock, *bytes.Buffer) {
@@ -125,7 +127,7 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 		t.Fatalf("incorrect fill count: %d", len(trades))
 	}
 	entry, exit := trades[0].(map[string]any), trades[1].(map[string]any)
-	if entry["id"] != "1/1" || entry["quantity"] != json.Number("-1") || entry["price"] != json.Number("100.00") || exit["price"] != json.Number("80.00") || exit["timestamp"] != "2026-01-05T09:16:00+05:30" {
+	if entry["id"] != "1/1" || entry["quantity"] != json.Number("-75") || exit["quantity"] != json.Number("75") || entry["price"] != json.Number("100.00") || exit["price"] != json.Number("80.00") || exit["timestamp"] != "2026-01-05T09:16:00+05:30" {
 		t.Fatalf("incorrect fills: %v", trades)
 	}
 	if len(positions) != 1 || position["quantity"] != json.Number("0") || position["realized_pnl"] != json.Number("1500.00") {

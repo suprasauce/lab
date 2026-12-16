@@ -23,7 +23,7 @@ the same context.
 | `chart.get_candle()` | ✗ | ✓ | [Market data](market_data.md) |
 | `place_trade()` | ✗ | ✓ | [Trading](trading.md) |
 | `get_positions()` | ✗ | ✓ | [Trading](trading.md) |
-| `instrument.get()` | ✗ | ✓ | [Instrument metadata](trading.md) |
+| `get_lot_size()` | ✗ | ✓ | [Lot size](trading.md) |
 | `options.get_expiries()` | ✓ | ✗ | [Option chain](option_chain.md) |
 | `options.get_expiry()` | ✗ | ✓ | [Option chain](option_chain.md) |
 | `options.get_trading_symbol()` | ✗ | ✓ | [Option chain](option_chain.md) |

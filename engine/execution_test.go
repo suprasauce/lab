@@ -131,7 +131,11 @@ func TestOptionsFollowExecutionClock(t *testing.T) {
 
 func TestImmediateOrderAccounting(t *testing.T) {
 	for _, symbol := range []string{"NIFTY", "NIFTY-20260127-22600-CE", "NIFTY-20260127-22600-PE"} {
-		for _, quantity := range []int64{-2, 2} {
+		for _, direction := range []int64{-1, 1} {
+			quantity := 2 * direction
+			if symbol != "NIFTY" {
+				quantity *= 65
+			}
 			t.Run(symbol+"/"+strconv.FormatInt(quantity, 10), func(t *testing.T) {
 				e := executionFixtureWithLotSize(t, nil, 65)
 				e.Time = marketTime(9, 15)
@@ -148,11 +152,7 @@ func TestImmediateOrderAccounting(t *testing.T) {
 				if _, err := e.PlaceTrade(symbol, -quantity, 13000); err != nil {
 					t.Fatal(err)
 				}
-				multiplier := models.Price(65)
-				if symbol == "NIFTY" {
-					multiplier = 1
-				}
-				if p.Quantity != 0 || p.UnrealizedPnL != 0 || p.RealizedPnL != (13000-12345)*models.Price(quantity)*multiplier || len(p.Trades) != 2 {
+				if p.Quantity != 0 || p.UnrealizedPnL != 0 || p.RealizedPnL != (13000-12345)*models.Price(quantity) || len(p.Trades) != 2 {
 					t.Fatal("incorrect exit accounting")
 				}
 				if _, err := e.PlaceTrade(symbol, quantity, 12000); err != nil {
@@ -255,8 +255,54 @@ func TestImmediateTradeRejectsInvalidInputsWithoutRecording(t *testing.T) {
 
 }
 
+func TestOptionTradeRequiresWholeLotsBeforeChangingPosition(t *testing.T) {
+	const symbol = "NIFTY-20260127-22600-CE"
+	for _, size := range []int64{25, 65, 75} {
+		e := executionFixtureWithLotSize(t, nil, size)
+		e.Time = marketTime(9, 15)
+		reject := func(q int64) {
+			t.Helper()
+			if _, err := e.PlaceTrade(symbol, q, 11000); err == nil || !strings.Contains(err.Error(), "multiple of lot size "+strconv.FormatInt(size, 10)) {
+				t.Fatalf("quantity %d, lot size %d: %v", q, size, err)
+			}
+		}
+		reject(-1)
+		reject(size + 1)
+		if len(e.Positions) != 0 {
+			t.Fatal("invalid entry created a position")
+		}
+		if id, err := e.PlaceTrade(symbol, -2*size, 10000); err != nil || id != "1/1" {
+			t.Fatalf("entry: %s, %v", id, err)
+		}
+		p := e.Positions[0]
+		reject(-size - 1)  // addition
+		reject(size - 1)   // partial close
+		reject(2*size + 1) // reversal
+		if p.Quantity != -2*size || p.AveragePrice != 10000 || p.RealizedPnL != 0 || len(p.Trades) != 1 {
+			t.Fatalf("rejected trade modified position: %+v", p)
+		}
+		if id, err := e.PlaceTrade(symbol, -p.Quantity, 9000); err != nil || id != "1/2" {
+			t.Fatalf("close: %s, %v", id, err)
+		}
+		reject(1)
+		if p.Quantity != 0 || p.RealizedPnL != models.Price(2000*size) || len(p.Trades) != 2 {
+			t.Fatalf("incorrect closed position: %+v", p)
+		}
+	}
+}
+
+func TestInvalidContractLotSize(t *testing.T) {
+	for _, size := range []int64{0, -1} {
+		e := executionFixtureWithLotSize(t, nil, size)
+		e.Time = marketTime(9, 15)
+		if _, err := e.PlaceTrade("NIFTY-20260127-22600-CE", 65, 10000); err == nil || !strings.Contains(err.Error(), "invalid lot size") {
+			t.Fatalf("lot size %d: %v", size, err)
+		}
+	}
+}
+
 func TestUnrealizedPnLWaitsUntilCandleFinishes(t *testing.T) {
-	for _, quantity := range []int64{-1, 1} {
+	for _, quantity := range []int64{-65, 65} {
 		e := executionFixtureWithLotSize(t, nil, 65)
 		e.Time = marketTime(9, 15)
 		symbol := "NIFTY-20260127-22600-CE"
@@ -272,14 +318,14 @@ func TestUnrealizedPnLWaitsUntilCandleFinishes(t *testing.T) {
 		if err := e.advance(marketTime(9, 16)); err != nil {
 			t.Fatal(err)
 		}
-		want := models.Price(1000 * quantity * 65)
+		want := models.Price(1000 * quantity)
 		if p.UnrealizedPnL != want || p.CurrentCandle == nil || !p.CurrentCandle.Timestamp.Equal(marketTime(9, 16)) || p.CurrentCandle.Close != 7777777 {
 			t.Fatal("P&L should use previous Close while script sees current candle")
 		}
 		if _, err := e.PlaceTrade(symbol, -quantity, 12000); err != nil {
 			t.Fatal(err)
 		}
-		if p.UnrealizedPnL != 0 || p.RealizedPnL != models.Price(2000*quantity*65) {
+		if p.UnrealizedPnL != 0 || p.RealizedPnL != models.Price(2000*quantity) {
 			t.Fatal("immediate close accounting changed")
 		}
 		if _, err := e.PlaceTrade(symbol, quantity, 12000); err != nil {

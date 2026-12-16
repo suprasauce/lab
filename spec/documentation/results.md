@@ -69,7 +69,7 @@ simulate calls returns {"simulations":[]}. IDs restart for each backtest.
 | Field | Type | Meaning |
 |---|---|---|
 | tradingsymbol | str | Exact underlying or option symbol. |
-| quantity | int | Final signed option lots or underlying units, not turnover. |
+| quantity | int | Final signed units for both options and underlyings. |
 | average_price | number | Weighted entry price in rupees; retained when closed. |
 | realized_pnl | number | Cumulative realized rupee P&L across closes and reopens. |
 | unrealized_pnl | number | Latest internal completed-candle mark in rupees; zero when closed. |
@@ -103,6 +103,9 @@ P&L at each point. Existing saved backtests are not migrated.
 
 `id: str`, `timestamp: str`,
 `price: number`, `quantity: int`.
+
+Position and trade quantities use signed units. Older saved results may still
+express option quantities in lots. The engine leaves those results unchanged.
 
 One record per successful place_trade call. There are no separate entry/exit
 fields or side; signed quantity determines buy/sell. A partial close or reversal

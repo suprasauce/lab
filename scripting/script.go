@@ -86,6 +86,7 @@ func scriptBuiltins() starlark.StringDict {
 		"simulate":      starlark.NewBuiltin("simulate", simulate),
 		"place_trade":   starlark.NewBuiltin("place_trade", placeTrade),
 		"get_positions": starlark.NewBuiltin("get_positions", getPositions),
+		"get_lot_size":  starlark.NewBuiltin("get_lot_size", getLotSize),
 		"options": starlarkstruct.FromStringDict(starlark.String("options"), starlark.StringDict{
 			"get_expiries":       starlark.NewBuiltin("options.get_expiries", getExpiries),
 			"get_expiry":         starlark.NewBuiltin("options.get_expiry", getExpiry),
@@ -95,9 +96,6 @@ func scriptBuiltins() starlark.StringDict {
 		"chart": starlarkstruct.FromStringDict(starlark.String("chart"), starlark.StringDict{
 			"get_candle": starlark.NewBuiltin("chart.get_candle", getCandle),
 			"ema":        starlark.NewBuiltin("chart.ema", ema),
-		}),
-		"instrument": starlarkstruct.FromStringDict(starlark.String("instrument"), starlark.StringDict{
-			"get": starlark.NewBuiltin("instrument.get", getInstrument),
 		}),
 		"date": starlarkstruct.FromStringDict(starlark.String("date"), starlark.StringDict{"add": starlark.NewBuiltin("date.add", addDate)}),
 	}

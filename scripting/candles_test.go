@@ -34,12 +34,12 @@ def run(ctx):
     simulate("2026-01-05", "2026-01-05", on_candle=trade)
 
 def trade(ctx):
-    asset = instrument.get("NIFTY")
-    candle = chart.get_candle(asset.trading_symbol)
+    symbol = "NIFTY"
+    candle = chart.get_candle(symbol)
     if candle == None or candle.timestamp[11:16] != ctx.tick_time:
         fail("wrong candle for tick", ctx.tick_time)
     if ctx.tick_time == "09:15":
-        place_trade(asset.trading_symbol, 1, candle.open)
+        place_trade(symbol, get_lot_size(symbol), candle.open)
 `)
 	if err != nil {
 		t.Fatal(err)

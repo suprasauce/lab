@@ -63,8 +63,10 @@ Callbacks run from 09:15 through 15:29 IST; 15:30 updates final completed-candle
 P&L without another callback. The current minute's full OHLC is available to the
 script. Trades execute immediately at the script-supplied rupee price.
 
-Option quantities are signed lots; underlying quantities are signed units.
-The engine applies option lot sizes when calculating P&L. Scripts own entry,
+Trades and positions use signed units. Option orders must be whole multiples
+of the contract's lot size. To migrate a script that ordered options in lots,
+use `quantity=lots * get_lot_size(symbol)` at entry. To close an entire
+position, use `quantity=-position.quantity`. Scripts own entry,
 exit, price selection, missing-data handling, and any intrabar ordering. Positions
 are not automatically closed at session or simulation end.
 

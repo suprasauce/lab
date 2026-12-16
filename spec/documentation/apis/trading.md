@@ -11,7 +11,7 @@ Execute immediately at the supplied price; return the recorded trade ID.
 | Parameter | Type | Meaning |
 |---|---|---|
 | tradingsymbol | str | Nonempty exact stored underlying or option symbol. |
-| quantity | int | Nonzero signed 64-bit quantity: positive buys, negative sells. Options use lots; underlyings use units. |
+| quantity | int | Nonzero signed 64-bit units. Positive buys, negative sells. Option quantities must be multiples of the contract's lot size. |
 | price | int or float | Finite nonnegative rupees; price * 100 must be < 2^63. Rounded to nearest paise, with positive halfway values rounded up. |
 
 The engine resolves underlyings first, then option contracts. Unknown symbols
@@ -52,7 +52,7 @@ Position snapshots are frozen and expose exactly:
 |---|---|---|
 | simulation_id | str | Simulation ID within this backtest. |
 | status | str | "OPEN" when quantity != 0, otherwise "CLOSED". |
-| quantity | int | Current signed lots (options) or units (underlyings). |
+| quantity | int | Current signed units for both options and underlyings. |
 | average_price | float | Weighted entry price in rupees; retained on a full close. |
 | realized_pnl | float | Cumulative realized rupee P&L across closes/reopens. |
 
@@ -67,22 +67,18 @@ if positions and positions[0].quantity != 0 and candle != None:
     place_trade("NIFTY", -positions[0].quantity, candle.open)
 ```
 
-## instrument.get(tradingsymbol) -> instrument
+## get_lot_size(tradingsymbol) -> int
 
-Pass a trading symbol during a callback to get a read-only snapshot. The lookup
-requires neither a position nor a candle. Unknown symbols and database failures
-raise errors. Reading the snapshot's attributes makes no further database calls.
-
-| Attribute | Type | Meaning |
-|---|---|---|
-| trading_symbol | str | Exact trading symbol. |
-| lot_size | int | Units per lot for the option expiry, or 1 for an underlying. |
-| is_option | bool | True for an option contract and False for an underlying. |
+Returns the stored units per lot for the option's expiry, or 1 for an underlying.
+Call it before opening a position. Unknown symbols and invalid lot sizes raise errors.
+For a lot size of 65, selling two lots requires `quantity=-130`. A quantity of
+`-2` raises an error before the engine records a trade or changes the position.
 
 ```python
-# Callback fragment.
-asset = instrument.get(tradingsymbol="NIFTY")
-units_per_lot = asset.lot_size  # 1
+# Sell two lots of a previously selected option.
+candle = chart.get_candle(symbol)
+if candle != None:
+    place_trade(symbol, -2 * get_lot_size(symbol), candle.open)
 ```
 
 ## Position accounting
@@ -97,9 +93,8 @@ One position per exact trading symbol per simulation, reused after closing:
   new trade price. Reopening a closed position also sets a new average.
 - Realized P&L remains cumulative. Multiple symbols have separate positions.
 
-For signed closed quantity q, realized P&L is
-`(exit_price - average_price) * q * multiplier`, where multiplier is option lot
-size or 1 for an underlying. To sell one option lot, pass `quantity=-1`.
+For the units closed, use the original position's sign for `q`. Realized P&L is
+`(exit_price - average_price) * q`. The quantity already includes the lot size.
 
 Unrealized P&L at a script-chosen price can be calculated as follows:
 
@@ -110,8 +105,7 @@ positions = get_positions(symbol)
 candle = chart.get_candle(symbol)
 if positions and positions[0].quantity != 0 and candle != None:
     position = positions[0]
-    asset = instrument.get(symbol)
-    unrealized = (candle.close - position.average_price) * position.quantity * asset.lot_size
+    unrealized = (candle.close - position.average_price) * position.quantity
 ```
 
 Internal accounting marks the previous completed candle Close, not the callback's

@@ -13,9 +13,9 @@ func TestWeightedAveragePartialExitsAndCrossingZero(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%d", symbol, direction), func(t *testing.T) {
 				e := executionFixtureWithLotSize(t, nil, 65)
 				e.Time = marketTime(9, 15)
-				multiplier := models.Price(1)
+				units := direction
 				if symbol != "NIFTY" {
-					multiplier = 65
+					units *= 65
 				}
 				steps := []struct {
 					quantity     int64
@@ -33,7 +33,7 @@ func TestWeightedAveragePartialExitsAndCrossingZero(t *testing.T) {
 				}
 				var original *models.Position
 				for i, step := range steps {
-					id, err := e.PlaceTrade(symbol, step.quantity*direction, step.price)
+					id, err := e.PlaceTrade(symbol, step.quantity*units, step.price)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -44,10 +44,10 @@ func TestWeightedAveragePartialExitsAndCrossingZero(t *testing.T) {
 					if len(e.Positions) != 1 || p != original {
 						t.Fatal("trade created another position")
 					}
-					if p.Quantity != step.remaining*direction || p.AveragePrice != step.average || p.RealizedPnL != step.pnl*models.Price(direction)*multiplier {
+					if p.Quantity != step.remaining*units || p.AveragePrice != step.average || p.RealizedPnL != step.pnl*models.Price(units) {
 						t.Fatalf("step %d: quantity=%d avg=%d realized=%d", i, p.Quantity, p.AveragePrice, p.RealizedPnL)
 					}
-					if len(p.Trades) != i+1 || id != fmt.Sprintf("1/%d", i+1) || p.Trades[i].Quantity != step.quantity*direction {
+					if len(p.Trades) != i+1 || id != fmt.Sprintf("1/%d", i+1) || p.Trades[i].Quantity != step.quantity*units {
 						t.Fatal("expected one full-quantity trade per call, including crossing zero")
 					}
 				}
