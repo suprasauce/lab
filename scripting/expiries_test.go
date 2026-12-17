@@ -34,7 +34,7 @@ func TestGetExpiriesOptionalType(t *testing.T) {
 					WillReturnRows(sqlmock.NewRows([]string{"expiry_date"}).AddRow(start.AddDate(0, 0, 26)))
 			}
 			c := &strategyContext{ctx: t.Context(), engine: e, running: true}
-			source := `options.get_expiries("NIFTY", "2026-01-01", "2026-06-30"` + tt.argument + `)`
+			source := `get_expiries("NIFTY", "2026-01-01", "2026-06-30"` + tt.argument + `)`
 			value, err := starlark.Eval(newStrategyThread("test", c), "expiries.star", source, scriptBuiltins())
 			if tt.invalid {
 				if err == nil || !strings.Contains(err.Error(), "expiry_type") {

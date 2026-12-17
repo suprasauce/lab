@@ -197,7 +197,7 @@ func TestFinishPreservesOpenPositionAndPnL(t *testing.T) {
 func TestCurrentCandleAndMissingData(t *testing.T) {
 	e := executionFixture(t, map[time.Time]bool{marketTime(9, 16): true})
 	e.Time = marketTime(9, 15)
-	candle, err := e.MarketData.GetCandle("NIFTY", e.Time)
+	candle, err := e.GetCandle("NIFTY")
 	if err != nil || candle == nil || !candle.Timestamp.Equal(e.Time) || candle.Open != 10000 || candle.High != 9999999 || candle.Low != 1 || candle.Close != 7777777 {
 		t.Fatalf("wrong current OHLC: %+v %v", candle, err)
 	}
@@ -211,7 +211,7 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	if p.CurrentCandle != nil || p.UnrealizedPnL != 7777777-10000 {
 		t.Fatal("finished candle was not marked independently of missing current candle")
 	}
-	if candle, err = e.MarketData.GetCandle("NIFTY", e.Time); err != nil || candle != nil {
+	if candle, err = e.GetCandle("NIFTY"); err != nil || candle != nil {
 		t.Fatal("missing candle should return nil")
 	}
 	if err := e.advance(marketTime(9, 17)); err != nil {

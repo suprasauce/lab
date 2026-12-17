@@ -18,22 +18,22 @@ func TestGetExpiry(t *testing.T) {
 		offset                                    int
 		missing, databaseError, running           bool
 	}{
-		{name: "nearest expiry after current month expired", expression: `options.get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", expiry: "2026-02-24"},
-		{name: "next month from January 31", expression: `options.get_expiry(underlying="NIFTY", expiry_type="monthly", offset=1)`, date: "2026-01-31", expiry: "2026-03-30", offset: 1},
-		{name: "previous expiry from February base", expression: `options.get_expiry("NIFTY", "MONTHLY", -1)`, date: "2026-01-31", expiry: "2026-01-27", offset: -1},
-		{name: "before expiry", expression: `options.get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-05", expiry: "2026-01-27"},
-		{name: "on expiry", expression: `options.get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-27", expiry: "2026-01-27"},
-		{name: "negative offset crosses year", expression: `options.get_expiry("NIFTY", "MONTHLY", -1)`, date: "2026-01-05", expiry: "2025-12-30", offset: -1},
-		{name: "unavailable offset", expression: `options.get_expiry("NIFTY", "MONTHLY", 100)`, date: "2026-01-31", offset: 100, missing: true},
-		{name: "missing", expression: `options.get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", missing: true},
-		{name: "database error", expression: `options.get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", databaseError: true, wantError: "database unavailable"},
-		{name: "weekly", expression: `options.get_expiry("NIFTY", "WEEKLY", 0)`, expiryType: "WEEKLY", date: "2026-01-05", expiry: "2026-01-06"},
-		{name: "monthly counts as weekly", expression: `options.get_expiry("NIFTY", "WEEKLY", 0)`, expiryType: "WEEKLY", date: "2026-01-26", expiry: "2026-01-27"},
-		{name: "unsupported expiry type", expression: `options.get_expiry("NIFTY", "DAILY", 0)`, wantError: "not supported"},
-		{name: "fractional offset", expression: `options.get_expiry("NIFTY", "MONTHLY", 0.5)`, wantError: "want int"},
-		{name: "missing offset", expression: `options.get_expiry("NIFTY", "MONTHLY")`, wantError: "missing"},
-		{name: "empty underlying", expression: `options.get_expiry("", "MONTHLY", 0)`, wantError: "nonempty"},
-		{name: "initialization", expression: `options.get_expiry("NIFTY", "MONTHLY", 0)`, running: true, wantError: "only available during on_candle"},
+		{name: "nearest expiry after current month expired", expression: `get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", expiry: "2026-02-24"},
+		{name: "next month from January 31", expression: `get_expiry(underlying="NIFTY", expiry_type="monthly", offset=1)`, date: "2026-01-31", expiry: "2026-03-30", offset: 1},
+		{name: "previous expiry from February base", expression: `get_expiry("NIFTY", "MONTHLY", -1)`, date: "2026-01-31", expiry: "2026-01-27", offset: -1},
+		{name: "before expiry", expression: `get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-05", expiry: "2026-01-27"},
+		{name: "on expiry", expression: `get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-27", expiry: "2026-01-27"},
+		{name: "negative offset crosses year", expression: `get_expiry("NIFTY", "MONTHLY", -1)`, date: "2026-01-05", expiry: "2025-12-30", offset: -1},
+		{name: "unavailable offset", expression: `get_expiry("NIFTY", "MONTHLY", 100)`, date: "2026-01-31", offset: 100, missing: true},
+		{name: "missing", expression: `get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", missing: true},
+		{name: "database error", expression: `get_expiry("NIFTY", "MONTHLY", 0)`, date: "2026-01-31", databaseError: true, wantError: "database unavailable"},
+		{name: "weekly", expression: `get_expiry("NIFTY", "WEEKLY", 0)`, expiryType: "WEEKLY", date: "2026-01-05", expiry: "2026-01-06"},
+		{name: "monthly counts as weekly", expression: `get_expiry("NIFTY", "WEEKLY", 0)`, expiryType: "WEEKLY", date: "2026-01-26", expiry: "2026-01-27"},
+		{name: "unsupported expiry type", expression: `get_expiry("NIFTY", "DAILY", 0)`, wantError: "not supported"},
+		{name: "fractional offset", expression: `get_expiry("NIFTY", "MONTHLY", 0.5)`, wantError: "want int"},
+		{name: "missing offset", expression: `get_expiry("NIFTY", "MONTHLY")`, wantError: "missing"},
+		{name: "empty underlying", expression: `get_expiry("", "MONTHLY", 0)`, wantError: "nonempty"},
+		{name: "initialization", expression: `get_expiry("NIFTY", "MONTHLY", 0)`, running: true, wantError: "only available during on_candle"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e, mock := enginetest.NewMock(t)

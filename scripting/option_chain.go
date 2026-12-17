@@ -17,9 +17,9 @@ type filterValue struct {
 
 func (f *filterValue) String() string {
 	if f.Tolerance != nil {
-		return fmt.Sprintf("options.filter(type=%q, value=%g, tolerance=%g)", f.Filter.Type, f.Value, *f.Tolerance)
+		return fmt.Sprintf("filter(type=%q, value=%g, tolerance=%g)", f.Filter.Type, f.Value, *f.Tolerance)
 	}
-	return fmt.Sprintf("options.filter(type=%q, value=%g)", f.Filter.Type, f.Value)
+	return fmt.Sprintf("filter(type=%q, value=%g)", f.Filter.Type, f.Value)
 }
 func (*filterValue) Type() string          { return "filter" }
 func (*filterValue) Freeze()               {}
@@ -56,7 +56,7 @@ func newFilter(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwa
 	return &filterValue{Filter: filter}, nil
 }
 
-func getTradingSymbol(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func optionChain(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var underlying, expiry, optionType string
 	var filter starlark.Value
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs,
@@ -75,11 +75,11 @@ func getTradingSymbol(thread *starlark.Thread, b *starlark.Builtin, args starlar
 	}
 	selection, ok := filter.(*filterValue)
 	if !ok {
-		return nil, fmt.Errorf("filter must be constructed with options.filter(type=..., value=...)")
+		return nil, fmt.Errorf("filter must be constructed with filter(type=..., value=...)")
 	}
 	c, ok := getStrategyContext(thread)
 	if !ok || c.running || c.execution == nil {
-		return nil, fmt.Errorf("options.get_trading_symbol is only available during on_candle")
+		return nil, fmt.Errorf("%s is only available during on_candle", b.Name())
 	}
 	symbol, err := c.execution.Options.GetTradingSymbol(underlying, expiryDate, optionType, selection.Filter)
 	if err != nil {

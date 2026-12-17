@@ -16,7 +16,7 @@ import (
 
 const setup = `
 def run(ctx):
-    for expiry in options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
+    for expiry in get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
         ctx.state.clear()
         ctx.state["expiry"] = expiry
         simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)

@@ -18,8 +18,7 @@ func getCandle(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "tradingsymbol", &symbol); err != nil {
 		return nil, err
 	}
-	// TODO: Route chart.get_candle through ChartService once it uses the execution's market data service.
-	candle, err := c.execution.MarketData.GetCandle(symbol, c.execution.Time)
+	candle, err := c.execution.GetCandle(symbol)
 	if err != nil {
 		return nil, err
 	}

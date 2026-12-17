@@ -11,7 +11,7 @@ func TestScriptControlsSynchronousExpiryOrder(t *testing.T) {
 	script, err := LoadSource("simulation.star", `
 def run(ctx):
     events = []
-    expiries = options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")
+    expiries = get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")
     if [(e.date, e.underlying) for e in expiries] != [("2026-09-29", "NIFTY"), ("2026-10-27", "NIFTY")]:
         fail("incorrect expiries")
     for expiry in reversed(expiries):
@@ -101,16 +101,16 @@ func TestSimulationAPIErrors(t *testing.T) {
 		{"removed context method", `ctx.simulate("2026-08-15", "2026-08-15", on_candle=on_candle)`, "pass", "no .simulate"},
 		{"missing callback", `simulate(start_date="2026-08-15", end_date="2026-09-29")`, "pass", "on_candle"},
 		{"invalid callback", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=123)`, "pass", "on_candle"},
-		{"invalid start", `options.get_expiries(underlying="NIFTY", start="bad", end="2026-10-31")`, "pass", "start:"},
-		{"invalid end", `options.get_expiries(underlying="NIFTY", start="2026-09-01", end="bad")`, "pass", "end:"},
-		{"reversed range", `options.get_expiries(underlying="NIFTY", start="2026-10-31", end="2026-09-01")`, "pass", "must not be after"},
+		{"invalid start", `get_expiries(underlying="NIFTY", start="bad", end="2026-10-31")`, "pass", "start:"},
+		{"invalid end", `get_expiries(underlying="NIFTY", start="2026-09-01", end="bad")`, "pass", "end:"},
+		{"reversed range", `get_expiries(underlying="NIFTY", start="2026-10-31", end="2026-09-01")`, "pass", "must not be after"},
 		{"invalid simulation start", `simulate(start_date="bad", end_date="2026-09-29", on_candle=on_candle)`, "pass", "start_date:"},
 		{"invalid simulation end", `simulate(start_date="2026-08-15", end_date="bad", on_candle=on_candle)`, "pass", "end_date:"},
 		{"reversed simulation range", `simulate(start_date="2026-09-29", end_date="2026-08-15", on_candle=on_candle)`, "pass", "must not be after"},
 		{"callback failure", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `fail("callback failed")`, "callback failed"},
 		{"nested simulation", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `simulate("2026-08-15", "2026-08-15", on_candle=on_candle)`, "simulate is only available during run outside a simulation"},
-		{"late discovery", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")`, "get_expiries is only available during run outside a simulation"},
-		{"early symbol selection", `options.get_trading_symbol("NIFTY", "2026-01-27", "PE", options.filter("offset", 2))`, "pass", "options.get_trading_symbol is only available during on_candle"},
+		{"late discovery", `simulate(start_date="2026-08-15", end_date="2026-09-29", on_candle=on_candle)`, `get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")`, "get_expiries is only available during run outside a simulation"},
+		{"early symbol selection", `option_chain("NIFTY", "2026-01-27", "PE", filter("offset", 2))`, "pass", "option_chain is only available during on_candle"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -149,7 +149,7 @@ def run(ctx):
     if len(ctx.state) != 0:
         fail("new backtest inherited script state")
     ctx.state["expiry_count"] = 0
-    for expiry in options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
+    for expiry in get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31"):
         ctx.state["expiry"] = expiry
         simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
     if ctx.state["expiry_count"] != 2:
@@ -205,7 +205,7 @@ def trade(ctx):
 func TestSimulationIDsRestartPerBacktest(t *testing.T) {
 	script, err := LoadSource("ids.star", `
 def run(ctx):
-    expiry = options.get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")[0]
+    expiry = get_expiries(underlying="NIFTY", start="2026-09-01", end="2026-10-31")[0]
     simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
     simulate(start_date=date.add(expiry.date, -45), end_date=expiry.date, on_candle=on_candle)
 

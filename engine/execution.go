@@ -34,6 +34,11 @@ func newExecution(ctx context.Context, repo *repository.Repository, simulationID
 // Now returns the time of the current simulation tick.
 func (e *Execution) Now() time.Time { return e.Time }
 
+// GetCandle returns the symbol's candle at the current tick, or nil for a gap.
+func (e *Execution) GetCandle(symbol string) (*models.Candle, error) {
+	return e.MarketData.GetCandle(symbol, e.Time)
+}
+
 // finish drops runtime candle references and hands the position ledger to the result.
 func (e *Execution) finish() *SimulationResult {
 	for _, position := range e.Positions {

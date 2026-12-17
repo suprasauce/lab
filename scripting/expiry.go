@@ -17,7 +17,7 @@ type expiryValue struct {
 func getExpiries(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	c, ok := getStrategyContext(thread)
 	if !ok || !c.running {
-		return nil, fmt.Errorf("options.get_expiries is only available during run outside a simulation")
+		return nil, fmt.Errorf("%s is only available during run outside a simulation", b.Name())
 	}
 	var underlying, start, end, expiryType string
 	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "underlying", &underlying, "start", &start, "end", &end, "expiry_type?", &expiryType); err != nil {
@@ -67,7 +67,7 @@ func getExpiry(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 	}
 	c, ok := getStrategyContext(thread)
 	if !ok || c.running || c.execution == nil {
-		return nil, fmt.Errorf("options.get_expiry is only available during on_candle")
+		return nil, fmt.Errorf("%s is only available during on_candle", b.Name())
 	}
 	expiry, err := c.execution.Options.GetExpiry(underlying, expiryType, offset)
 	if err != nil {
