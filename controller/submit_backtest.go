@@ -15,7 +15,7 @@ import (
 )
 
 type submitBacktestRequest struct {
-	Script string `json:"script" jsonschema:"Complete Starlark strategy defining run(ctx) and passing a callback to ctx.simulate(start_date, end_date, on_candle)"`
+	Script string `json:"script" jsonschema:"Complete Starlark strategy defining run(ctx) and passing a callback to simulate(start_date, end_date, on_candle)"`
 }
 
 type submitBacktestResponse struct {

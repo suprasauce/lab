@@ -1,7 +1,7 @@
 # Trades, positions, and pricing
 
 Topic: `trading`. All three functions below require an active simulation callback.
-All parameters are required; there are no defaults. Positional and keyword calls
+All parameters are required. Positional and keyword calls
 are supported. Incorrect arguments or repository failures abort the backtest.
 
 ## place_trade(tradingsymbol, quantity, price) -> str
@@ -27,7 +27,7 @@ minute, regardless of whether price came from Open, High, Low, or Close. No trad
 object is returned, and there is no script API for retrieving trades by ID.
 
 ```python
-# Callback fragment: one NIFTY unit round trip, without repeated entries.
+# Enter once per strategy state reset.
 if not ctx.state.get("entered", False):
     candle = chart.get_candle("NIFTY")
     if candle != None:
@@ -35,9 +35,9 @@ if not ctx.state.get("entered", False):
         ctx.state["entered"] = True
 ```
 
-Multi-leg calls are sequential, not atomic. If a later leg fails, the earlier
-trade already changed the execution; the worker records a failed backtest rather
-than committing successful result output. Check both entry candles before trading.
+Multi-leg trades execute sequentially. If a later leg fails, the earlier trade
+has already changed the execution. The worker reports a failed backtest.
+Check both entry candles before placing either trade.
 
 ## get_positions(tradingsymbol) -> list[position]
 
@@ -70,7 +70,7 @@ if positions and positions[0].quantity != 0 and candle != None:
 ## get_lot_size(tradingsymbol) -> int
 
 Returns the stored units per lot for the option's expiry, or 1 for an underlying.
-Call it before opening a position. Unknown symbols and invalid lot sizes raise errors.
+It works before and after opening a position. Unknown symbols and invalid lot sizes raise errors.
 For a lot size of 65, selling two lots requires `quantity=-130`. A quantity of
 `-2` raises an error before the engine records a trade or changes the position.
 
@@ -119,5 +119,8 @@ multiple same-callback trades are sampled together at the next advance. Historie
 are not exposed to scripts. Reopening retains cumulative realized P&L and histories.
 See [results](../results.md).
 
-A one-time entry marker must survive closing to prevent re-entry. Retry each leg's
-exit independently; no automatic liquidation occurs at expiry or simulation end.
+To prevent re-entry, keep your entry marker in [ctx.state](context.md) after
+closing. Handle missing exit candles for each leg separately. Lab leaves open
+positions in the result at expiry or simulation end.
+
+[Chart data](chart.md) · [All topics](../overview.md)

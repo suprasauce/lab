@@ -1,19 +1,31 @@
-# What is Lab?
+# Lab strategy guide
 
-Lab is a platform for backtesting trading strategies against historical market
-data. It provides a custom scripting environment for defining trading strategies,
-simulating trades, and analysing performance.
+Lab runs Starlark strategies against stored historical market data. A backtest can
+contain several simulations. Each simulation has its own positions, trades and
+P&L. Your script chooses the dates, symbols, quantities and execution prices.
 
-## Documentation
+**Start with [scripting](scripting.md)** for a complete first strategy. Check
+`get_available_instruments()` through MCP before choosing dates. Coverage ranges
+can contain gaps. Submitting a backtest does not download data.
 
-| Topic | Chapter | Read when |
-|---|---|---|
-| `overview` | This chapter | Get a brief overview of Lab and choose what to read next. |
-| `scripting` | [Scripting](scripting.md) | Understand how to structure a Lab script and explore the available APIs. |
-| `lifecycle` | [Lifecycle](lifecycle.md) | Defining run, simulations, callbacks, dates, and state. |
-| `market_data` | [Market data](apis/market_data.md) | Reading OHLC, handling missing candles, or using EMA. |
-| `trading` | [Trading](apis/trading.md) | Sizing trades, choosing prices, inspecting positions, or calculating P&L. |
-| `option_chain` | [Option chain](apis/option_chain.md) | Finding expiries and selecting option contracts. |
-| `results` | [Results](results.md) | Nested trades, final position P&L, and per-position pnl_history arrays. |
-| `research_guidelines` | [Research guidelines](research_guidelines.md) | Keeping initial analysis concise and offering deeper exploration on request. |
-| `examples` | [Examples](examples.md) | Adapting complete monthly or intraday strategies. |
+## Topic index
+
+Call `get_documentation(topic="chart")` to read one chapter through MCP.
+Omitting `topic` returns this overview. Use the exact names below.
+
+| Topic | Read this chapter to |
+|---|---|
+| [overview](overview.md) | Choose a chapter. |
+| [scripting](scripting.md) | Write a strategy and see which functions you can call at each stage. |
+| [starlark](starlark.md) | Check language syntax, built-ins and restrictions. |
+| [context](apis/context.md) | Read the clock and manage state across callbacks and simulations. |
+| [simulation](apis/simulation.md) | Set date ranges and understand callback timing and P&L updates. |
+| [chart](apis/chart.md) | Read candles and completed-bar EMAs without using future information. |
+| [date](apis/date.md) | Shift dates and compare times in IST. |
+| [trading](apis/trading.md) | Size orders in units, place trades and inspect positions. |
+| [option_chain](apis/option_chain.md) | Discover expiries and select contracts by offset or delta. |
+| [examples](examples.md) | Adapt complete strategies with entry and exit rules. |
+| [results](results.md) | Query saved trades, positions and P&L histories. |
+| [research_guidelines](research_guidelines.md) | Decide what to report from a backtest. |
+
+The [MCP tool reference](../mcp.md) covers submission, status checks and result queries.

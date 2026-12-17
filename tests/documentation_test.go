@@ -1,8 +1,7 @@
 package tests
 
 import (
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,7 +11,11 @@ import (
 )
 
 func TestGetDocumentationTopics(t *testing.T) {
-	for _, topic := range []string{"overview", "language", "lifecycle", "market_data", "trading", "option_chain", "results", "examples", "research_guidelines"} {
+	wantTopics := strings.Fields("chart context date examples option_chain overview research_guidelines results scripting simulation starlark trading")
+	if got := spec.DocumentationTopics(); !slices.Equal(got, wantTopics) {
+		t.Fatalf("documentation topics = %v, want %v", got, wantTopics)
+	}
+	for _, topic := range wantTopics {
 		t.Run(topic, func(t *testing.T) {
 			ctx, session, _, _, _ := setupMCP(t)
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_documentation", Arguments: map[string]any{"topic": topic}})
@@ -26,11 +29,11 @@ func TestGetDocumentationTopics(t *testing.T) {
 			if !ok {
 				t.Fatalf("expected text, got %T", result.Content[0])
 			}
-			want, err := os.ReadFile(filepath.Join("..", "spec", "documentation", topic+".md"))
+			want, err := spec.GetDocumentation(topic)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if content.Text != string(want) {
+			if content.Text != want || strings.TrimSpace(want) == "" {
 				t.Fatal("tool did not return exactly the requested chapter")
 			}
 		})
@@ -55,6 +58,9 @@ func TestGetDocumentationDefaultsToOverview(t *testing.T) {
 func TestGetDocumentationRejectsInvalidArguments(t *testing.T) {
 	for name, arguments := range map[string]map[string]any{
 		"unknown topic":   {"topic": "unknown"},
+		"old language":    {"topic": "language"},
+		"old lifecycle":   {"topic": "lifecycle"},
+		"old market data": {"topic": "market_data"},
 		"internal report": {"topic": "validation"},
 		"path traversal":  {"topic": "../../README"},
 		"wrong type":      {"topic": 123},

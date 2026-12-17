@@ -48,7 +48,7 @@ contains positions; each position contains trades:
 }
 ```
 
-History above is abbreviated. There is no summary or top-level positions/trades array.
+The example shows a one-unit purchase and sale. There is no summary or top-level positions/trades array.
 Existing database results from older runs are not rewritten; they may have a
 top-level trades array, simulation-level pnl_history, no history, or other previous-format fields.
 
@@ -59,7 +59,7 @@ top-level trades array, simulation-level pnl_history, no history, or other previ
 | id | str | Simulation ID within this backtest: "1", "2", etc., in simulate call order. |
 | positions | array of position records | Positions created in this simulation; [] if no trades occurred. |
 
-Each ctx.simulate call produces one simulation entry, including ranges with no
+Each `simulate` call produces one simulation entry, including ranges with no
 session data or positions. Simulations preserve call order, even when their date
 ranges overlap or are requested out of chronological order. A backtest with no
 simulate calls returns {"simulations":[]}. IDs restart for each backtest.
@@ -127,4 +127,24 @@ No totals are calculated in the result serializer.
 On script/engine failure the worker saves {"error": "..."} and status FAILED,
 not partial successful results. Submission itself does not validate the strategy.
 
-[Position accounting](apis/trading.md)
+## Query a completed backtest
+
+Pass the following jq expression as `query` to `query_backtest_results` with
+the completed backtest's ID. It produces one row per simulation, including
+those with no trades.
+
+```jq
+.simulations[] | {
+  id,
+  trades: ([.positions[] | .trades | length] | add // 0),
+  final_pnl: ([.positions[] | .realized_pnl + .unrealized_pnl] | add // 0)
+}
+```
+
+For the sample above, the tool returns `{"results":[{"id":"1","trades":2,"final_pnl":20}]}`.
+Summing all history points would count earlier cumulative values repeatedly.
+To reconstruct a portfolio path, merge timestamps, carry each position's latest
+values forward from zero and sum across positions at each timestamp. Keep
+overlapping simulations separate unless the strategy defines how to combine them.
+
+[Position accounting](apis/trading.md) · [All topics](overview.md)

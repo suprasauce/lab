@@ -1,51 +1,65 @@
-# Scripting in Lab
+# Writing a Lab strategy
 
-## What is Starlark?
+Lab loads the script, freezes its globals and calls `run(ctx)` once. Start a
+simulation there. Pass a function to `on_candle` and Lab calls it once per
+simulated minute with the same [context](apis/context.md).
 
-Starlark is a lightweight scripting language with syntax similar to Python.
-Lab uses Starlark as its scripting environment and provides custom APIs that
-allow strategies to access historical market data, execute trades, and manage
-positions.
+## First strategy
 
-Using Starlark, users can define their own trading logic, including entry and
-exit conditions, position sizing, and risk management rules.
-
-## Structure of a Lab script
-
-A Lab script typically includes an entry point and a callback function.
+This example buys one NIFTY unit at the 09:30 open and attempts to close it
+from 15:15 onward. A missing entry candle skips entry. A missing exit candle
+delays the next attempt until the next tick. If no exit succeeds, the position
+stays open in the result.
 
 ```python
 def run(ctx):
-    # Configure and run simulations
-    pass
-
+    simulate("2026-01-05", "2026-01-05", on_candle=trade)
 
 def trade(ctx):
-    # Define trading logic
-    pass
+    if ctx.tick_time != "09:30" and ctx.tick_time < "15:15":
+        return
+    symbol = "NIFTY"
+    candle = chart.get_candle(symbol)
+    if candle == None:
+        return
+    if ctx.tick_time == "09:30":
+        place_trade(symbol, 1, candle.open)
+        return
+    positions = get_positions(symbol)
+    if positions and positions[0].quantity != 0:
+        place_trade(symbol, -positions[0].quantity, candle.open)
 ```
 
-| Component | Description |
-|---|---|
-| `run(ctx)` | The required entry point. Lab calls it once after loading the script. |
-| `trade(ctx)` | A callback for your trading logic. You can choose any name for this function. |
-| `ctx` | The context object Lab passes to both functions. It provides access to Lab APIs and simulation state. |
+`trade` is a name chosen by the strategy. `simulate` waits for all callbacks
+to finish. Each subsequent simulation starts with an empty position ledger.
+Use `ctx.state.clear()` between runs if they should also have independent strategy data.
 
-## Lab APIs
+## When functions are available
 
-Lab groups its APIs by the tasks they help you perform.
-
-| Topic | Description | Reference |
+| Available | Function | Purpose |
 |---|---|---|
-| Context | Explore the attributes and methods available on the strategy context (`ctx`). | [context.md](apis/context.md) |
-| State management | Store, access, and manage strategy state across simulation ticks and simulations. | [state.md](apis/state.md) |
-| Simulation | Configure and run historical simulations. | [simulation.md](apis/simulation.md) |
-| Callbacks | Define user-provided functions that Lab invokes during a simulation. | [callbacks.md](apis/callbacks.md) |
-| Date and time | Read the simulation clock, compare dates and times, and perform date calculations. | [date_time.md](apis/date_time.md) |
-| Market data | Read historical market data. | [market_data.md](apis/market_data.md) |
-| Indicators | Calculate technical indicators. | [indicators.md](apis/indicators.md) |
-| Trading | Execute trades and manage positions. | [trading.md](apis/trading.md) |
-| Lot size | Look up units per lot with `get_lot_size(symbol)`. | [trading.md](apis/trading.md) |
-| Option chain | Find expiries and select option contracts. | [option_chain.md](apis/option_chain.md) |
+| During `run` outside a simulation | [simulate](apis/simulation.md) | Run one inclusive date range. |
+| During `run` outside a simulation | [get_expiries](apis/option_chain.md) | List stored expiry dates. |
+| Callback only | [chart.get_candle](apis/chart.md) | Read the current minute's OHLC. |
+| Callback only | [chart.ema](apis/chart.md) | Read an EMA of completed bars. |
+| Callback only | [get_expiry](apis/option_chain.md) | Find an expiry relative to the tick date. |
+| Callback only | [option_chain](apis/option_chain.md) | Select a trading symbol. |
+| Callback only | [get_lot_size](apis/trading.md) | Find units per lot. |
+| Callback only | [place_trade](apis/trading.md) | Execute signed units at a supplied price. |
+| Callback only | [get_positions](apis/trading.md) | Inspect a symbol's position. |
+| Anywhere | [filter](apis/option_chain.md) | Construct a reusable option selection rule. |
+| Anywhere | [date.add](apis/date.md) | Shift a calendar date. |
 
-[Documentation index](overview.md)
+Expiry objects also provide `expiry.get_dte(date)`. Helper functions have the
+same permissions as their caller. Calling a function in the wrong phase raises
+an error.
+
+## Running the strategy
+
+1. Check the stored dates and symbols with the MCP tool `get_available_instruments`.
+2. Submit the source with `submit_backtest` and keep the returned ID.
+3. Poll `get_backtest_status` with that ID. If it fails, inspect the error.
+4. Once complete, use `query_backtest_results` to inspect the [results](results.md).
+
+See [Starlark](starlark.md) for language rules and [examples](examples.md) for
+multi-leg strategies. [All topics](overview.md).

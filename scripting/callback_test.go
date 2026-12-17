@@ -2,10 +2,11 @@ package scripting
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"optionsbacktest/spec"
 )
 
 func TestSimulationsUseTheirOwnCallbacks(t *testing.T) {
@@ -41,24 +42,40 @@ def second(ctx):
 }
 
 func TestProgrammingGuideExamplesCompile(t *testing.T) {
-	paths, err := filepath.Glob("../spec/documentation/*.md")
-	if err != nil {
-		t.Fatal(err)
-	}
 	count := 0
-	for _, path := range paths {
-		doc, err := os.ReadFile(path)
+	for _, topic := range spec.DocumentationTopics() {
+		doc, err := spec.GetDocumentation(topic)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, block := range strings.Split(strings.ReplaceAll(string(doc), "\r\n", "\n"), "```python\n")[1:] {
+		for _, block := range strings.Split(strings.ReplaceAll(doc, "\r\n", "\n"), "```python\n")[1:] {
 			source := strings.SplitN(block, "```", 2)[0]
-			if !strings.Contains(source, "def run(ctx):") {
-				continue
+			full := strings.Contains(source, "def run(ctx):")
+			if !full {
+				// API fragments assume a callback and a previously selected symbol.
+				source = "def run(ctx):\n    symbol = \"NIFTY\"\n    " + strings.ReplaceAll(source, "\n", "\n    ")
+			} else {
+				count++
 			}
-			count++
-			if _, err := LoadSource(path, source); err != nil {
+			script, err := LoadSource(topic+".md", source)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if full && topic == "scripting" {
+				// The fixture supplies a full session 21 days before this date.
+				f := newFixture(t)
+				f.expiries = []time.Time{time.Date(2026, 1, 26, 0, 0, 0, 0, f.expiries[0].Location())}
+				result, err := script.Run(t.Context(), f.engine)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result.Simulations) != 1 || len(result.Simulations[0].Positions) != 1 {
+					t.Fatal("first strategy should trade one symbol in one simulation")
+				}
+				p := result.Simulations[0].Positions[0]
+				if len(p.Trades) != 2 || p.Quantity != 0 {
+					t.Fatal("first strategy should open and close a position")
+				}
 			}
 		}
 	}

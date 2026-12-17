@@ -7,19 +7,20 @@ import (
 	"strings"
 )
 
-//go:embed documentation/overview.md documentation/language.md documentation/lifecycle.md documentation/market_data.md
-//go:embed documentation/research_guidelines.md
-//go:embed documentation/trading.md documentation/option_chain.md documentation/results.md documentation/examples.md
+//go:embed documentation
 var documentation embed.FS
 
 var documentationFiles = map[string]string{
 	"overview":            "documentation/overview.md",
+	"scripting":           "documentation/scripting.md",
+	"starlark":            "documentation/starlark.md",
+	"context":             "documentation/apis/context.md",
+	"simulation":          "documentation/apis/simulation.md",
+	"chart":               "documentation/apis/chart.md",
+	"date":                "documentation/apis/date.md",
+	"trading":             "documentation/apis/trading.md",
+	"option_chain":        "documentation/apis/option_chain.md",
 	"research_guidelines": "documentation/research_guidelines.md",
-	"language":            "documentation/language.md",
-	"lifecycle":           "documentation/lifecycle.md",
-	"market_data":         "documentation/market_data.md",
-	"trading":             "documentation/trading.md",
-	"option_chain":        "documentation/option_chain.md",
 	"results":             "documentation/results.md",
 	"examples":            "documentation/examples.md",
 }

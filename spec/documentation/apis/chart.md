@@ -1,7 +1,6 @@
-# Market data and indicators
+# Chart data and indicators
 
-Topic: `market_data`. The callback passed to simulate receives ctx, not an
-instrument candle. Each callback represents one minute in Asia/Kolkata.
+The callback receives `ctx`. Use `chart.get_candle` and `chart.ema` inside it. Each callback represents one minute in Asia/Kolkata.
 
 Before choosing instruments or dates, call the MCP tool
 `get_available_instruments()` for current database coverage. Range boundaries
@@ -21,7 +20,7 @@ Returns a frozen candle snapshot with exactly these attributes:
 | timestamp | str | Start time in RFC3339 IST, e.g. 2026-01-01T09:19:00+05:30. |
 | open, high, low, close | float | Prices in rupees. |
 
-At ctx.tick_time "09:19", it exposes **09:19–09:20**, not the previous completed minute.
+At `ctx.tick_time == "09:19"`, the returned candle covers **09:19–09:20**.
 There is no volume, start_time, timeframe, instrument metadata, or history attribute.
 A missing current row returns None; no prior/later candle is substituted.
 Errors: outside callback, wrong arguments, unknown symbol, or database/scan failure.
@@ -96,4 +95,4 @@ ema15 = chart.ema("NIFTY", 9, "15m")
   incrementally. Source one-minute history is cached in the repository per
   symbol, including empty results, and is not refreshed after later ingestion.
 
-[Lifecycle and callback order](../lifecycle.md)
+[Simulation timing](simulation.md) · [All topics](../overview.md)

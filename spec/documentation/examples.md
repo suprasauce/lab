@@ -1,15 +1,22 @@
 # Strategy examples
 
-Topic: `examples`. All complete strategies use the current run(ctx) lifecycle.
-The first two examples were compiled and executed against synthetic SQL-backed
-market data. The third is the exact saved script from completed backtest 456.
-These examples illustrate API usage and explicit strategy rules, not a guarantee
-of data coverage, profitability, or realistic execution.
+Each code block is a separate Starlark script. For a first backtest, try
+the [single-symbol example](scripting.md). The strategies below require stored
+NIFTY option chains. Check data coverage before choosing dates.
 
-Read [lifecycle](lifecycle.md), [market_data](apis/market_data.md), [trading](apis/trading.md),
-and [option_chain](apis/option_chain.md) before adapting these examples.
+| Strategy | Selection rule | Simulation range |
+|---|---|---|
+| Monthly short strangle | Closest absolute delta to 0.20 for each leg | One window per monthly expiry |
+| Intraday short call | Zero strike offset | One simulation per calendar date |
+| EMA credit spreads | Two strike offsets in the next calendar week | One continuous simulation |
 
-## Complete example: one entry per monthly expiry
+Use [get_lot_size](apis/trading.md) to convert lots to signed units. The examples
+exit using `-position.quantity` because positions already report units. Each
+[option_chain](apis/option_chain.md) call accepts the underlying, expiry date
+string, option type and filter. Check the symbol and its [candle](apis/chart.md)
+before submitting an order.
+
+## One entry per monthly expiry
 
 Rules: sell one lot each of the closest 20-delta CE and PE once per expiry, from
 09:30 when `21 < DTE <= 45`; exit from 15:15 when `DTE <= 21`, at current Opens.
@@ -21,7 +28,7 @@ No manually supplied calendar or expiry-date guessing is needed.
 
 ```python
 def run(ctx):
-    expiries = options.get_expiries(
+    expiries = get_expiries(
         underlying="NIFTY", start="2026-01-01", end="2026-06-30",
         expiry_type="MONTHLY",
     )
@@ -52,8 +59,9 @@ def trade(ctx):
     if dte > 45 or ctx.tick_time < "09:30" or ctx.state.get("entered", False):
         return
 
-    call = options.get_trading_symbol("NIFTY", expiry.date, "CE", options.filter("delta", 0.20))
-    put = options.get_trading_symbol("NIFTY", expiry.date, "PE", options.filter("delta", 0.20))
+    selection = filter("delta", 0.20)
+    call = option_chain("NIFTY", expiry.date, "CE", selection)
+    put = option_chain("NIFTY", expiry.date, "PE", selection)
     if call == None or put == None:
         return
     call_candle = chart.get_candle(call)
@@ -71,14 +79,14 @@ Entry at or below 21 DTE is deliberately excluded, even if no earlier data exist
 If exit candles never become available before simulation ends, exposure remains
 open. There is no guaranteed or automatic liquidation.
 
-## Complete example: intraday one-lot ATM short call
+## Intraday one-lot ATM short call
 
 Rules: one entry per day from 09:30, nearest weekly expiry including monthly weeks,
 exit from 15:15. Both executions use current Open. Each day has fresh execution
 state; weekends/holidays with no session data are skipped by the engine.
 
 The 181 daily ranges are January 1 through June 30, 2026, inclusive. Session
-detection uses underlying ID 1 as described in [lifecycle](lifecycle.md).
+detection uses underlying ID 1 as described in [simulation](apis/simulation.md).
 
 ```python
 def run(ctx):
@@ -100,10 +108,10 @@ def trade(ctx):
 
     if ctx.tick_time < "09:30" or "symbol" in ctx.state:
         return
-    expiry = options.get_expiry("NIFTY", "WEEKLY", 0)
+    expiry = get_expiry("NIFTY", "WEEKLY", 0)
     if expiry == None:
         return
-    symbol = options.get_trading_symbol("NIFTY", expiry.date, "CE", options.filter("offset", 0))
+    symbol = option_chain("NIFTY", expiry.date, "CE", filter("offset", 0))
     if symbol == None:
         return
     candle = chart.get_candle(symbol)
@@ -117,9 +125,9 @@ Scheduled exits run before entry logic, so entry is not attempted after exit tim
 A missing exit candle is retried each minute through the final callback at 15:29.
 Daily simulations isolate results; they do not create an exit if every retry fails.
 
-## Complete example: next-week EMA trend credit spreads (backtest 456)
+## Next-week EMA trend credit spreads
 
-Source: the exact saved script of completed backtest **456**, read on 2026-12-11.
+Adapted from backtest 456 for the current API and signed unit quantities.
 One continuous simulation runs from 2019-01-01 through 2026-12-08; state and EMA
 history persist across trading days.
 
@@ -146,7 +154,7 @@ Rules:
 Important boundaries: 09:15 is a boundary, so the script can evaluate the preceding
 session's complete final bar then. EMA uses completed bars; execution uses the
 current minute's option Opens. Stored chain availability is still required:
-`option_chain_fetched=false` raises an error, rather than skipping that expiry.
+an expiry with `option_chain_fetched=false` raises an error.
 The helper examines at most three upcoming expiry rows. See
 the MCP tool `get_available_instruments()` before choosing dates.
 
@@ -162,8 +170,6 @@ def trade(ctx):
     complete = boundary and s.get("count", 0) == 15
     close = s.get("close")
     if boundary:
-        s["count"] = 0
-    if ctx.tick_time == "09:15":
         s["count"] = 0
     spot = chart.get_candle("NIFTY")
     if spot != None:
@@ -217,8 +223,8 @@ def trade(ctx):
     if expiry == None:
         return
     typ = "PE" if direction == 1 else "CE"
-    short = options.get_trading_symbol("NIFTY", expiry.date, typ, options.filter("offset", -2 * direction))
-    hedge = options.get_trading_symbol("NIFTY", expiry.date, typ, options.filter("offset", -6 * direction))
+    short = option_chain("NIFTY", expiry.date, typ, filter("offset", -2 * direction))
+    hedge = option_chain("NIFTY", expiry.date, typ, filter("offset", -6 * direction))
     if short == None or hedge == None:
         return
     a = chart.get_candle(short)
@@ -230,7 +236,7 @@ def trade(ctx):
     s.update({"legs": [short, hedge], "expiry": expiry.date, "side": direction, "exiting": False})
 
 def get_next_week_expiry(ctx):
-    nearest = options.get_expiry("NIFTY", "WEEKLY", 0)
+    nearest = get_expiry("NIFTY", "WEEKLY", 0)
     if nearest == None:
         return None
     elapsed = nearest.get_dte("2018-01-01") - nearest.get_dte(ctx.tick_date)
@@ -238,7 +244,7 @@ def get_next_week_expiry(ctx):
     next_monday = date.add(ctx.tick_date, 7 - weekday)
     next_sunday = date.add(next_monday, 6)
     for offset in range(3):
-        expiry = options.get_expiry("NIFTY", "WEEKLY", offset)
+        expiry = get_expiry("NIFTY", "WEEKLY", offset)
         if expiry == None:
             return None
         if next_monday <= expiry.date and expiry.date <= next_sunday:

@@ -30,7 +30,7 @@ Submit a Starlark strategy for asynchronous execution by the existing worker.
 Arguments:
 
 ```json
-{"script":"def run(ctx):\n    ctx.simulate(start_date=\"2026-01-01\", end_date=\"2026-01-01\", on_candle=trade)\n\ndef trade(ctx):\n    pass\n"}
+{"script":"def run(ctx):\n    simulate(start_date=\"2026-01-01\", end_date=\"2026-01-01\", on_candle=trade)\n\ndef trade(ctx):\n    pass\n"}
 ```
 
 `script: str` is required, has no default, and must contain non-whitespace text. No other arguments are accepted.
@@ -160,8 +160,8 @@ Read one chapter of Lab's strategy programming guide before creating or modifyin
 a script. Start with overview, then retrieve the relevant reference chapters.
 
 Optional `topic: str` defaults to `"overview"` when omitted. Topic names are
-case-sensitive: overview, scripting, lifecycle, market_data, trading, option_chain,
-results, research_guidelines, examples. No other arguments are accepted.
+case-sensitive. See the [topic index](documentation/overview.md) for the accepted
+names. No other arguments are accepted.
 
 ```json
 {"topic":"trading"}

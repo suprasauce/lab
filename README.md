@@ -53,7 +53,7 @@ REST submission endpoint has been removed.
 
 ## Strategy execution
 
-Scripts define `run(ctx)` and supply a callback to `ctx.simulate(start_date, end_date, on_candle)`. The entry point chooses
+Scripts define `run(ctx)` and supply a callback to `simulate(start_date, end_date, on_candle)`. The entry point chooses
 and runs inclusive date ranges. Each simulation has fresh positions, trades,
 and indicator state; the script must clear `ctx.state` when independent runs are
 required. Expiry discovery supports optional MONTHLY or WEEKLY filtering.
@@ -73,7 +73,7 @@ are not automatically closed at session or simulation end.
 Results contain simulations, each with an ID and positions. Each position includes
 final realized/unrealized P&L, its trades, and one pnl_history array. It stores
 [timestamp, realized_pnl, unrealized_pnl] in rupees only when either value changes during advance. Empty history means zero; values carry forward.
-See [the Starlark API reference](spec/starlark-api.md) for functions, semantics,
+See [the Lab scripting guide](spec/documentation/overview.md) for functions, semantics,
 and complete strategy examples.
 
 ## Market data
