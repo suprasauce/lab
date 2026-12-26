@@ -1,5 +1,6 @@
-# Monthly NIFTY short strangle. Sell one call and one put at 09:30 IST
-# with 45 calendar days to expiry. Buy both back from 15:15 IST at 21 DTE.
+# Monthly NIFTY short strangle. Starting at 45 calendar days to expiry,
+# sell one call and one put on the first eligible tick from 09:30 IST.
+# Starting at 21 DTE, buy each leg back from 15:15 IST.
 # These dates select monthly expiries, not trading sessions.
 FIRST_EXPIRY = "2026-01-01"
 LAST_EXPIRY = "2026-06-30"
@@ -15,25 +16,29 @@ def run(ctx):
         ctx.state["expiry"] = expiry
         simulate(
             start_date=date.add(expiry.date, -ENTRY_DTE),
-            end_date=date.add(expiry.date, -EXIT_DTE),
+            end_date=expiry.date,
             on_candle=trade,
         )
 
 
 def trade(ctx):
-    # Exact calendar dates only. For a Tuesday expiry, 45 DTE is Saturday,
-    # so there is no entry unless that Saturday has a trading session.
     expiry = ctx.state["expiry"]
     dte = expiry.get_dte(ctx.tick_date)
-    if dte == ENTRY_DTE and ctx.tick_time == "09:30":
+
+    # Keep trying on later sessions if a threshold falls on a non-trading day.
+    if dte <= EXIT_DTE:
+        if ctx.tick_time >= "15:15" and "legs" in ctx.state:
+            close_strangle(ctx)
+        return
+
+    # Enter at most once per expiry, and never during the exit window.
+    if dte <= ENTRY_DTE and ctx.tick_time >= "09:30" and "legs" not in ctx.state:
         open_strangle(ctx, expiry)
-    elif dte == EXIT_DTE and ctx.tick_time >= "15:15":
-        close_strangle(ctx)
 
 
 def open_strangle(ctx, expiry):
     # Target absolute delta 0.20 on both sides of the same expiry.
-    # Skip entry if either leg falls outside the 0.15 to 0.25 range.
+    # Retry on the next eligible tick if either leg is unavailable.
     target = filter("delta", 0.20, tolerance=0.05)
     call = option_chain("NIFTY", expiry.date, "CE", target)
     put = option_chain("NIFTY", expiry.date, "PE", target)
