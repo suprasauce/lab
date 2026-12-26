@@ -10,7 +10,7 @@ import (
 	"optionsbacktest/worker"
 )
 
-const labInstructions = `Lab backtests Starlark strategies on stored data. Check get_available_instruments before choosing symbols and dates. Coverage can have gaps.
+const labInstructions = `Lab backtests Starlark strategies on stored data. Call get_examples() for strategy IDs and get_examples(id="nifty_monthly_short_strangle_45dte_to_21dte") for a complete script. Check get_available_instruments before choosing symbols and dates. Coverage can have gaps.
 
 Define run(ctx) and a callback accepting ctx. No imports or load(). Globals are frozen. Use ctx.state (a mutable dict) for persistent data.
 In run(ctx), call simulate(start_date, end_date, on_candle=trade) with inclusive YYYY-MM-DD strings and the callback function itself. Each call runs synchronously with fresh positions. Clear ctx.state between independent runs.
@@ -30,6 +30,7 @@ func NewMCPHandler(repo *repository.Repository, pool *worker.WorkerPool, userID 
 		Instructions: labInstructions,
 	})
 	registerSubmitBacktest(server, repo, pool, userID, logger)
+	registerGetExamples(server)
 	registerGetAvailableInstruments(server, repo, logger)
 	registerGetBacktestStatus(server, repo, userID, logger)
 	registerGetBacktestScript(server, repo, userID, logger)

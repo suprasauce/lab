@@ -20,7 +20,10 @@ Controller -> Service -> Repository -> PostgreSQL
 ```
 
 The Go server provides Starlark instructions during MCP initialization over
-Streamable HTTP at `/mcp`. Use `get_available_instruments()` to check stored
+Streamable HTTP at `/mcp`. Call `get_examples()` for strategy IDs and
+`get_examples(id="nifty_monthly_short_strangle_45dte_to_21dte")` for an annotated script. Add strategies as
+`spec/examples/<id>.star` and rebuild the server to include them.
+Use `get_available_instruments()` to check stored
 data coverage before choosing dates. `submit_backtest` accepts only a non-empty
 `script` string. The server inserts a
 PENDING backtest, queues its ID, and returns `{"id":"123"}` without waiting for execution.

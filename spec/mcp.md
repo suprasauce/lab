@@ -5,6 +5,13 @@ Transport: Streamable HTTP at `http://localhost:8080/mcp`.
 The server provides Starlark syntax, callback timing and the Lab API reference
 in the MCP initialization instructions. Check instrument coverage before submission.
 
+## get_examples
+
+Pass `{}` or `{"id":""}` to list all example IDs as a JSON array in one MCP
+text item. The initial catalogue is `["nifty_monthly_short_strangle_45dte_to_21dte"]`. Pass `{"id":"nifty_monthly_short_strangle_45dte_to_21dte"}`
+to receive the commented Starlark source as plain text. Unknown IDs return
+a tool error. Reading examples does not access market data or submit a job.
+
 ## get_available_instruments
 
 No arguments. Read current PostgreSQL instrument coverage before choosing backtest
