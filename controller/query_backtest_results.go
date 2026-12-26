@@ -32,10 +32,16 @@ func registerQueryBacktestResults(server *mcp.Server, repo *repository.Repositor
 			"properties":           map[string]any{"results": map[string]any{"type": "array", "items": map[string]any{}}},
 			"additionalProperties": false,
 		},
-		Description: "Run a jq expression against a COMPLETED backtest's saved results JSON. The query root is the stored results object, not an id/status wrapper. Returns {results: [...]} containing every value emitted by jq; no outputs means an empty array. Use projections, filters, and reductions to retrieve only needed data or calculate statistics. Keep initial analysis concise and suggest deeper exploration rather than automatically performing it; read get_documentation(topic=\"research_guidelines\") for research guidelines. New results store pnl_history on each position: [timestamp, cumulative_realized_pnl, unrealized_pnl] in rupees. Sampled at advance only when either changes; empty means zero, values carry forward. Add the two values for total P&L. Older stored formats are unchanged. Read get_documentation(topic=\"results\") for the data structure. Example query: .simulations[] | {id, position_count: (.positions | length)}. Uses gojq; five-second execution timeout, maximum 1000 output values and 64 KiB encoded output. Over-limit queries fail without partial results. Does not modify results or rerun a backtest. No filesystem, environment, or external input access is configured.",
+		Description: `Run jq on a COMPLETED backtest's saved JSON. The root contains .simulations[] with id and positions[]. Each position has tradingsymbol, signed quantity, average_price, realized_pnl, unrealized_pnl, trades[] (id, timestamp, price, quantity) and pnl_history. Older formats can differ.
+History rows are [timestamp, cumulative realized P&L, unrealized P&L] in rupees. Changes are sampled at the next clock advance. Start at zero and carry values forward. Add both components for total P&L at a point in time. Never sum cumulative snapshots across time.
+Request only needed fields or aggregates. Keep initial reports concise. State the date range, open positions, whether totals include unrealized P&L and any material data gaps or fill assumptions.
+Returns {results: [...]} with one entry per jq output, empty for no outputs. Limits: five seconds, 1000 outputs and 64 KiB. Over-limit queries fail without partial results. Read-only gojq with no external inputs, filesystem or environment access.`,
 		InputSchema: map[string]any{
 			"type": "object", "required": []string{"id", "query"},
-			"properties":           map[string]any{"id": map[string]any{"type": "string", "minLength": 1}, "query": map[string]any{"type": "string", "minLength": 1}},
+			"properties": map[string]any{
+				"id":    map[string]any{"type": "string", "minLength": 1, "description": "Completed backtest ID returned by submit_backtest."},
+				"query": map[string]any{"type": "string", "minLength": 1, "description": "jq expression on the saved result, e.g. .simulations[] | {id, position_count: (.positions | length)}"},
+			},
 			"additionalProperties": false,
 		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input queryBacktestResultsRequest) (*mcp.CallToolResult, queryBacktestResultsResponse, error) {

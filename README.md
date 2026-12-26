@@ -19,19 +19,17 @@ Controller -> Service -> Repository -> PostgreSQL
       Results saved to PostgreSQL
 ```
 
-The Go server exposes `get_documentation`, `submit_backtest`,
-`get_backtest_status`, `get_backtest_script`, and `query_backtest_results` over Streamable
-HTTP at `/mcp`. Use `get_documentation(topic)` to read one embedded guide chapter;
-omitting the topic returns the overview. `submit_backtest` accepts only a non-empty
+The Go server provides Starlark instructions during MCP initialization over
+Streamable HTTP at `/mcp`. Use `get_available_instruments()` to check stored
+data coverage before choosing dates. `submit_backtest` accepts only a non-empty
 `script` string. The server inserts a
 PENDING backtest, queues its ID, and returns `{"id":"123"}` without waiting for execution.
 The worker loads and executes the stored script, then saves JSON results and marks
-the record COMPLETED or FAILED. Use `get_backtest_status(id)` to poll only ID and status.
+the record COMPLETED or FAILED. Poll `get_backtest_status(id)` while PENDING.
 Use `get_backtest_script(id)` to retrieve the exact saved script for any backtest status.
 After COMPLETED, use `query_backtest_results(id, query)` to retrieve selected
 fields or calculations with jq instead of sending the entire results JSON.
-Jobs remain PENDING while executing; FAILED does not expose execution details
-through the status tool.
+For FAILED jobs the status tool includes the saved error when available.
 
 The queue is in memory and starts empty. Two workers process submitted jobs
 concurrently; completion order can differ from submission order. Startup does not
@@ -73,8 +71,6 @@ are not automatically closed at session or simulation end.
 Results contain simulations, each with an ID and positions. Each position includes
 final realized/unrealized P&L, its trades, and one pnl_history array. It stores
 [timestamp, realized_pnl, unrealized_pnl] in rupees only when either value changes during advance. Empty history means zero; values carry forward.
-See [the Lab scripting guide](spec/documentation/overview.md) for functions, semantics,
-and complete strategy examples.
 
 ## Market data
 

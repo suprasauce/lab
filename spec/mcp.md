@@ -2,6 +2,9 @@
 
 Transport: Streamable HTTP at `http://localhost:8080/mcp`.
 
+The server provides Starlark syntax, callback timing and the Lab API reference
+in the MCP initialization instructions. Check instrument coverage before submission.
+
 ## get_available_instruments
 
 No arguments. Read current PostgreSQL instrument coverage before choosing backtest
@@ -127,17 +130,16 @@ emits an array produces one nested array; `empty` returns `{"results":[]}`;
 and reductions are supported by the embedded gojq library. Financial calculations
 and their interpretation belong to the client; the server adds no financial rules.
 
-Keep initial analysis concise and suggest deeper exploration instead of automatically
-performing it. Read get_documentation(topic="research_guidelines") for the client analysis
-and presentation guidance; no fixed response template is required.
+Use `.simulations[].positions[]` to access each symbol's signed quantity,
+average price, realized and unrealized P&L, trades and history. Report the date
+range, any open positions and whether totals include unrealized P&L. Mention
+material gaps or synthetic fills. Keep the initial analysis concise.
 
-Queries do not change stored results. Older JSON formats remain unchanged.
-Read get_documentation(topic="results") for the current simulation/position/trade
-structure and history semantics. Each position has `pnl_history` containing
-[timestamp, cumulative_realized_pnl, unrealized_pnl] in rupees. Append only when
-either value changes at advance; empty means zero. Carry both values forward
-and add them for total P&L. Older stored formats are not migrated.
-Request only necessary fields or aggregates.
+Each position's `pnl_history` stores changes as
+`[timestamp, cumulative_realized_pnl, unrealized_pnl]` in rupees. Values are
+sampled at the next clock advance. Start at zero and carry values forward.
+Add both components at the same timestamp to calculate total P&L.
+Queries leave stored results unchanged. Older formats may differ.
 
 The query operation has a five-second context timeout and limits output to 1000
 emitted values and 64 KiB of encoded JSON array data. Exceeding a limit returns an
@@ -153,25 +155,3 @@ tool errors. Use get_backtest_status to retrieve saved FAILED execution errors.
 After submit_backtest, poll get_backtest_status until COMPLETED or FAILED.
 After COMPLETED, call query_backtest_results for the requested data; never
 resubmit a script merely to check progress.
-
-## get_documentation
-
-Read one chapter of Lab's strategy programming guide before creating or modifying
-a script. Start with overview, then retrieve the relevant reference chapters.
-
-Optional `topic: str` defaults to `"overview"` when omitted. Topic names are
-case-sensitive. See the [topic index](documentation/overview.md) for the accepted
-names. No other arguments are accepted.
-
-```json
-{"topic":"trading"}
-```
-
-Returns one MCP text content item containing the requested Markdown chapter, not
-the whole guide or a JSON wrapper. Invalid topics return an error listing valid
-topics; invalid argument types and extra arguments are rejected.
-Documents are embedded in the Go executable,
-so documentation changes require rebuilding/restarting the server. This tool
-does not access the database, execute scripts, or submit jobs.
-
-See [the programming guide](documentation/overview.md) for strategy authoring and [results](documentation/results.md) for persisted output.

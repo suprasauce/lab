@@ -25,11 +25,14 @@ type submitBacktestResponse struct {
 func registerSubmitBacktest(server *mcp.Server, repo *repository.Repository, pool *worker.WorkerPool, userID int64, logger *slog.Logger) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "submit_backtest",
-		Description: "Submit a Starlark script for background backtesting. Returns its ID after saving and queuing the job, without waiting for execution. A successful submission does not mean the backtest completed. There is no callback or automatic result delivery. After submitting, you must call get_backtest_status with the returned ID. If PENDING, call get_backtest_status again later until COMPLETED or FAILED. After COMPLETED, use query_backtest_results to retrieve only the fields or calculations needed; do not resubmit the script to check progress.",
+		Description: "Queue a Starlark backtest using stored market data. Check get_available_instruments first. Submission returns an ID before the worker compiles and runs the script. Poll get_backtest_status with that ID while PENDING. Inspect the error on FAILED or use query_backtest_results on COMPLETED. Never resubmit to check progress.",
 		InputSchema: map[string]any{
-			"type":                 "object",
-			"required":             []string{"script"},
-			"properties":           map[string]any{"script": map[string]any{"type": "string", "minLength": 1}},
+			"type":     "object",
+			"required": []string{"script"},
+			"properties": map[string]any{"script": map[string]any{
+				"type": "string", "minLength": 1,
+				"description": "Complete Starlark source defining run(ctx). Call simulate(start_date, end_date, on_candle=trade) with inclusive YYYY-MM-DD dates and a function trade(ctx) called once per one-minute tick.",
+			}},
 			"additionalProperties": false,
 		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input submitBacktestRequest) (*mcp.CallToolResult, submitBacktestResponse, error) {
