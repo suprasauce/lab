@@ -1,0 +1,14 @@
+in part 1, we saw how often nifty ended within the range, and it was like very often
+In part 2, we saw how far from strikes it ended within the range, and it was also very often more than 20 %. Also in case when it was outside range then breach was contained to less than 10 percent of the range most of the times.
+In part 3, we saw how premiums changed throughout the holding duration and combined premium helped us absorb lots of noises.
+
+Biggest learning: a short strangle needs space and time to work.
+
+Next part is hedging and portfolio level risk management.
+
+New learning:
+looking at portfolio level greeks(delta, gamma, theta and vega) is more optimal. We can assume whole portfolio to be a single position which has greeks. Now delta tells us how the value will change with respect to how nifty moves. Gamma just tells us how change in value is observed or we can say the magnitude of the change. It tells if value changes, how rapidly it changes.
+
+In terms of portfolio, the value is the overall value of portfolio, each portfolio can be looked as one positon. we enter a portfolio
+at a value and then we exit. Now this position can be an overall short position or long. Like in short strange the exit value is 
+lesser than the entry value.
