@@ -57,7 +57,7 @@ def skip(ctx):
 
 def trade(ctx):
     place_trade("NIFTY", 1, 100)
-    if chart.get_candle("NIFTY") == None:
+    if not chart.get_candles("NIFTY", 1):
         fail("missing market candle")
     fail("stop after trade")
 `)

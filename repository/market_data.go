@@ -170,8 +170,8 @@ func (r *Repository) GetUnderlyingCandles(
 	return candles, nil
 }
 
-// GetOptionCandles returns available candles in the inclusive timestamp interval,
-// ordered chronologically. Missing candles are not filled or treated as errors.
+// GetOptionCandles returns candles in [startTime, endTime), ordered by timestamp.
+// Missing candles return an empty, non-nil slice.
 func (r *Repository) GetOptionCandles(
 	ctx context.Context,
 	contractID int64,

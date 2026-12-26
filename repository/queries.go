@@ -35,19 +35,6 @@ const queryGetExpiry = `
 	) + $4::bigint;
 `
 
-const queryGetIndicatorCandles = `
-	SELECT c.start_time, c.timeframe, c.open, c.high, c.low, c.close, c.volume
-	FROM lab.underlying_candles AS c
-	JOIN lab.underlyings AS u ON u.id = c.underlying_id
-	WHERE u.symbol = $1 AND c.timeframe = '1m'
-	UNION ALL
-	SELECT c.start_time, c.timeframe, c.open, c.high, c.low, c.close, c.volume
-	FROM lab.option_candles AS c
-	JOIN lab.option_contracts AS o ON o.id = c.option_contract_id
-	WHERE o.tradingsymbol = $1 AND c.timeframe = '1m'
-	ORDER BY start_time ASC;
-`
-
 // QueryCreateBacktest inserts a backtest using the database defaults for status and results.
 const QueryCreateBacktest = `
 	INSERT INTO lab.backtests (user_id, script)
@@ -152,7 +139,7 @@ const queryGetOptionCandles = `
 	WHERE option_contract_id = $1
 	  AND timeframe = $2
 	  AND start_time >= $3
-	  AND start_time <= $4
+	  AND start_time < $4
 	ORDER BY start_time ASC;
 `
 

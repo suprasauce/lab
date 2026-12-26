@@ -79,7 +79,7 @@ func TestInstrumentNamespaceRemoved(t *testing.T) {
 }
 
 func TestMarketDataBindingErrors(t *testing.T) {
-	for _, name := range []string{"get_lot_size", "chart.get_candle"} {
+	for _, name := range []string{"get_lot_size", "chart.get_candles"} {
 		for _, args := range []string{"()", "(123)"} {
 			_, err := starlark.Eval(newStrategyThread("test", positionContext()), "test.star", name+args, scriptBuiltins())
 			if err == nil || !strings.Contains(err.Error(), name) {

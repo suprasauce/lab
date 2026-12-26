@@ -74,7 +74,7 @@ func executionRepository(t *testing.T, missing map[time.Time]bool, lotSize int64
 			if at.Before(start) {
 				continue
 			}
-			if at.After(end) || underlying && at.Equal(end) || missing[at] {
+			if !at.Before(end) || missing[at] {
 				continue
 			}
 			price := int64(10000 - (minute-15)*500)
@@ -92,9 +92,6 @@ func TestExecutionsOwnSeparateMarketDataServices(t *testing.T) {
 	second := newExecution(t.Context(), repo, "2")
 	if first.MarketData == nil || second.MarketData == nil || first.MarketData == second.MarketData {
 		t.Fatal("expected a separate market data service for each execution")
-	}
-	if first.Chart == nil || second.Chart == nil || first.Chart == second.Chart {
-		t.Fatal("expected a separate chart service for each execution")
 	}
 	if first.Options == nil || second.Options == nil || first.Options == second.Options {
 		t.Fatal("expected a separate options service for each execution")
@@ -197,8 +194,12 @@ func TestFinishPreservesOpenPositionAndPnL(t *testing.T) {
 func TestCurrentCandleAndMissingData(t *testing.T) {
 	e := executionFixture(t, map[time.Time]bool{marketTime(9, 16): true})
 	e.Time = marketTime(9, 15)
-	candle, err := e.GetCandle("NIFTY")
-	if err != nil || candle == nil || !candle.Timestamp.Equal(e.Time) || candle.Open != 10000 || candle.High != 9999999 || candle.Low != 1 || candle.Close != 7777777 {
+	history, err := e.GetCandles("NIFTY", 1)
+	if err != nil || history.Len() != 1 {
+		t.Fatalf("expected one candle: %v", err)
+	}
+	candle := history.At(0)
+	if !candle.Timestamp.Equal(e.Time) || candle.Open != 10000 || candle.High != 9999999 || candle.Low != 1 || candle.Close != 7777777 {
 		t.Fatalf("wrong current OHLC: %+v %v", candle, err)
 	}
 	if _, err := e.PlaceTrade("NIFTY", 1, 10000); err != nil {
@@ -211,8 +212,8 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	if p.CurrentCandle != nil || p.UnrealizedPnL != 7777777-10000 {
 		t.Fatal("finished candle was not marked independently of missing current candle")
 	}
-	if candle, err = e.GetCandle("NIFTY"); err != nil || candle != nil {
-		t.Fatal("missing candle should return nil")
+	if history, err = e.GetCandles("NIFTY", 1); err != nil || history.Len() != 1 || !history.At(0).Timestamp.Equal(marketTime(9, 15)) {
+		t.Fatal("history should skip the missing minute")
 	}
 	if err := e.advance(marketTime(9, 17)); err != nil {
 		t.Fatal(err)

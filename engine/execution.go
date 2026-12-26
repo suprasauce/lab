@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"optionsbacktest/chart"
 	"optionsbacktest/marketdata"
 	"optionsbacktest/models"
 	"optionsbacktest/options"
@@ -19,14 +18,12 @@ type Execution struct {
 	tradeSequence int
 	MarketData    *marketdata.Service `json:"-"`
 	Positions     []*models.Position
-	Chart         *chart.ChartService     `json:"-"`
 	Options       *options.OptionsService `json:"-"`
 }
 
 func newExecution(ctx context.Context, repo *repository.Repository, simulationID string) *Execution {
 	e := &Execution{ID: simulationID}
 	e.MarketData = marketdata.New(ctx, repo)
-	e.Chart = chart.NewChartService(ctx, repo, e)
 	e.Options = options.NewOptionsService(ctx, repo, e)
 	return e
 }
@@ -34,9 +31,9 @@ func newExecution(ctx context.Context, repo *repository.Repository, simulationID
 // Now returns the time of the current simulation tick.
 func (e *Execution) Now() time.Time { return e.Time }
 
-// GetCandle returns the symbol's candle at the current tick, or nil for a gap.
-func (e *Execution) GetCandle(symbol string) (*models.Candle, error) {
-	return e.MarketData.GetCandle(symbol, e.Time)
+// GetCandles limits historical reads to the current simulation tick.
+func (e *Execution) GetCandles(symbol string, days int) (marketdata.CandleRange, error) {
+	return e.MarketData.GetCandles(symbol, e.Time, days)
 }
 
 // finish drops runtime candle references and hands the position ledger to the result.

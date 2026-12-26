@@ -50,18 +50,51 @@ func (s *Service) resolveInstrument(symbol string) (*models.Instrument, error) {
 	return &models.Instrument{TradingSymbol: symbol, Contract: &contract}, nil
 }
 
-// GetCandle resolves a trading symbol and returns its full OHLC for the requested minute.
-func (s *Service) GetCandle(symbol string, at time.Time) (*models.Candle, error) {
+// GetCandles includes the current IST date and the preceding days-1 dates.
+// The current tick is inclusive, even when its window contains later rows.
+func (s *Service) GetCandles(symbol string, at time.Time, days int) (CandleRange, error) {
+	if days < 1 || days > candleWindowDays {
+		return CandleRange{}, fmt.Errorf("days must be between 1 and %d", candleWindowDays)
+	}
 	instrument, err := s.GetInstrument(symbol)
 	if err != nil {
-		return nil, fmt.Errorf("resolve instrument %q: %w", symbol, err)
+		return CandleRange{}, fmt.Errorf("resolve instrument %q: %w", symbol, err)
 	}
-	return s.GetInstrumentCandle(instrument, at)
+	at = at.Truncate(time.Minute)
+	pair, err := s.windowsFor(instrument, at)
+	if err != nil {
+		return CandleRange{}, err
+	}
+	start := marketDay(at).AddDate(0, 0, 1-days)
+	result := CandleRange{current: pair.current.between(start, at)}
+	if start.Before(pair.current.start) {
+		if pair.previous == nil {
+			pair.previous, err = s.loadWindow(instrument, pair.current.start.AddDate(0, 0, -candleWindowDays))
+			if err != nil {
+				return CandleRange{}, err
+			}
+		}
+		result.previous = pair.previous.between(start, at)
+	}
+	return result, nil
 }
 
-// GetInstrumentCandle reads the requested minute for a resolved instrument, or nil for a gap.
+// GetInstrumentCandle gives position accounting an independent exact-minute snapshot.
 func (s *Service) GetInstrumentCandle(instrument *models.Instrument, at time.Time) (*models.Candle, error) {
 	at = at.Truncate(time.Minute)
+	pair, err := s.windowsFor(instrument, at)
+	if err != nil {
+		return nil, err
+	}
+	candle := pair.current.byTime[at.UTC()]
+	if candle == nil {
+		return nil, nil
+	}
+	snapshot := *candle
+	return &snapshot, nil
+}
+
+func (s *Service) windowsFor(instrument *models.Instrument, at time.Time) (*windowPair, error) {
 	var key candleKey
 	switch {
 	case instrument == nil:
@@ -73,22 +106,32 @@ func (s *Service) GetInstrumentCandle(instrument *models.Instrument, at time.Tim
 	default:
 		return nil, fmt.Errorf("missing metadata for %q", instrument.TradingSymbol)
 	}
-	if window := s.cache.window(key, at); window != nil {
-		return window.candle(at), nil
+	pair := s.cache.windowsFor(key, at)
+	if pair.current == nil {
+		start := marketDay(at)
+		if pair.previous != nil {
+			start = pair.previous.end
+		}
+		window, err := s.loadWindow(instrument, start)
+		if err != nil {
+			return nil, err
+		}
+		pair.current = window
 	}
-	start := marketDay(at)
+	return pair, nil
+}
+
+func (s *Service) loadWindow(instrument *models.Instrument, start time.Time) (*candleWindow, error) {
 	end := start.AddDate(0, 0, candleWindowDays)
 	var rows []models.Candle
 	var err error
-	if key.isOption {
-		// Option queries include the end timestamp. Keep the next window exclusive.
-		rows, err = s.repo.GetOptionCandles(s.ctx, key.id, start, end.Add(-time.Microsecond), models.Timeframe1m)
+	if instrument.IsOption() {
+		rows, err = s.repo.GetOptionCandles(s.ctx, instrument.Contract.ID, start, end, models.Timeframe1m)
 	} else {
-		rows, err = s.repo.GetUnderlyingCandles(s.ctx, key.id, start, end, models.Timeframe1m)
+		rows, err = s.repo.GetUnderlyingCandles(s.ctx, instrument.Underlying.ID, start, end, models.Timeframe1m)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("current candle for %q: %w", instrument.TradingSymbol, err)
+		return nil, fmt.Errorf("load candles for %q: %w", instrument.TradingSymbol, err)
 	}
-	window := s.cache.storeWindow(key, start, end, rows)
-	return window.candle(at), nil
+	return newCandleWindow(start, end, rows), nil
 }

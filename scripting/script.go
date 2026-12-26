@@ -92,8 +92,7 @@ func scriptBuiltins() starlark.StringDict {
 		"option_chain":  starlark.NewBuiltin("option_chain", optionChain),
 		"filter":        starlark.NewBuiltin("filter", newFilter),
 		"chart": starlarkstruct.FromStringDict(starlark.String("chart"), starlark.StringDict{
-			"get_candle": starlark.NewBuiltin("chart.get_candle", getCandle),
-			"ema":        starlark.NewBuiltin("chart.ema", ema),
+			"get_candles": starlark.NewBuiltin("chart.get_candles", getCandles),
 		}),
 		"date": starlarkstruct.FromStringDict(starlark.String("date"), starlark.StringDict{"add": starlark.NewBuiltin("date.add", addDate)}),
 	}

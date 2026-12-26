@@ -55,14 +55,29 @@ REST submission endpoint has been removed.
 ## Strategy execution
 
 Scripts define `run(ctx)` and supply a callback to `simulate(start_date, end_date, on_candle)`. The entry point chooses
-and runs inclusive date ranges. Each simulation has fresh positions, trades,
-and indicator state; the script must clear `ctx.state` when independent runs are
+and runs inclusive date ranges. Each simulation has fresh positions, trades
+and a market data cache. The script must clear `ctx.state` when independent runs are
 required. Expiry discovery supports optional MONTHLY or WEEKLY filtering.
 
 The engine advances in one-minute intervals on sessions with stored NIFTY data.
 Callbacks run from 09:15 through 15:29 IST; 15:30 updates final completed-candle
-P&L without another callback. The current minute's full OHLC is available to the
-script. Trades execute immediately at the script-supplied rupee price.
+P&L without another callback. Trades execute immediately at the script-supplied rupee price.
+
+During a callback, `chart.get_candles(tradingsymbol, days)` returns one-minute
+candles in chronological order. Pass an integer from 1 to 30. The range starts
+at midnight IST on the first of those calendar days and ends at the current
+tick, inclusive. History may precede the simulation. Gaps are skipped and an
+empty range returns `[]`.
+
+Each candle exposes its opening instant in IST as `timestamp` (RFC3339),
+`date` (YYYY-MM-DD) and `time_open` (HH:MM). Prices `open`, `high`, `low`
+and `close` are in rupees. With `days=1`, check that the list is nonempty and
+that `bars[-1].time_open == ctx.tick_time` before using the latest bar for
+a current fill. The current minute's full OHLC is visible but only its open
+is known at the start. Compute indicators in the script using completed bars.
+
+Chart reads and position marks share up to two 30-day windows per instrument
+per simulation. The cache also remembers empty ranges.
 
 Trades and positions use signed units. Option orders must be whole multiples
 of the contract's lot size. To migrate a script that ordered options in lots,

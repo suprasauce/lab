@@ -36,6 +36,14 @@ def trade(ctx):
         open_strangle(ctx, expiry)
 
 
+def current_bar(ctx, symbol):
+    # A gap can leave an earlier candle at the end of today's list.
+    bars = chart.get_candles(symbol, days=1)
+    if bars and bars[-1].time_open == ctx.tick_time:
+        return bars[-1]
+    return None
+
+
 def open_strangle(ctx, expiry):
     # Target absolute delta 0.20 on both sides of the same expiry.
     # Retry on the next eligible tick if either leg is unavailable.
@@ -46,8 +54,8 @@ def open_strangle(ctx, expiry):
         return
 
     # Trades execute sequentially, so check both prices before selling.
-    call_bar = chart.get_candle(call)
-    put_bar = chart.get_candle(put)
+    call_bar = current_bar(ctx, call)
+    put_bar = current_bar(ctx, put)
     if call_bar == None or put_bar == None:
         return
 
@@ -64,6 +72,6 @@ def close_strangle(ctx):
         position = get_positions(symbol)[0]
         if position.quantity == 0:
             continue
-        candle = chart.get_candle(symbol)
+        candle = current_bar(ctx, symbol)
         if candle != None:
             place_trade(symbol, -position.quantity, candle.open)

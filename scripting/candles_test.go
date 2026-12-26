@@ -27,7 +27,7 @@ func TestScriptAndOpenPositionShareMarketData(t *testing.T) {
 	for i := range 375 {
 		rows.AddRow(candleRow(open.Add(time.Duration(i)*time.Minute), int64(10000+i))...)
 	}
-	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(7, "1m", day, day.AddDate(0, 0, 7)).
+	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(7, "1m", day, day.AddDate(0, 0, 30)).
 		WillReturnRows(rows)
 	script, err := LoadSource("cache.star", `
 def run(ctx):
@@ -35,8 +35,8 @@ def run(ctx):
 
 def trade(ctx):
     symbol = "NIFTY"
-    candle = chart.get_candle(symbol)
-    if candle == None or candle.timestamp[11:16] != ctx.tick_time:
+    candle = chart.get_candles(symbol, 1)[-1]
+    if candle.date != ctx.tick_date or candle.time_open != ctx.tick_time:
         fail("wrong candle for tick", ctx.tick_time)
     if ctx.tick_time == "09:15":
         place_trade(symbol, get_lot_size(symbol), candle.open)
@@ -58,7 +58,7 @@ func TestCurrentCandleAndImmediatePriceExecution(t *testing.T) {
 	f := newFixture(t)
 	script, err := LoadSource("immediate.star", `
 def run(ctx):
-    for name in ["place_trade", "get_positions", "get_candle", "get_lot_size"]:
+    for name in ["place_trade", "get_positions", "get_candles", "get_lot_size"]:
         if name in dir(ctx) or hasattr(ctx, name):
             fail("obsolete context method", name)
     simulate(start_date="2026-08-15", end_date="2026-08-15", on_candle=on_candle)
@@ -66,7 +66,10 @@ def run(ctx):
 def on_candle(ctx):
     if ctx.tick_time != "09:19":
         return
-    candle = chart.get_candle("NIFTY")
+    bars = chart.get_candles("NIFTY", 1)
+    if len(bars) != 5 or bars[0].time_open != "09:15":
+        fail("expected today's candles through the current tick")
+    candle = bars[-1]
     if candle.timestamp != "2026-08-15T09:19:00+05:30":
         fail("expected current-minute candle")
     if candle.open != 22530 or candle.high != 22531 or candle.low != 22529 or candle.close != 22530.5:
@@ -74,7 +77,7 @@ def on_candle(ctx):
     entry = place_trade(tradingsymbol="NIFTY", quantity=2, price=candle.open)
     if entry != "1/1" or get_positions("NIFTY")[0].quantity != 2:
         fail("entry not immediately visible")
-    if chart.get_candle(tradingsymbol="NIFTY").timestamp != candle.timestamp:
+    if chart.get_candles(tradingsymbol="NIFTY", days=1)[-1].timestamp != candle.timestamp:
         fail("trade changed the current candle timestamp")
     place_trade("NIFTY", -2, candle.close)
     position = get_positions("NIFTY")[0]
