@@ -49,19 +49,19 @@ func TestInstrumentAndCandleReuseWithinExecution(t *testing.T) {
 			t.Fatalf("expected independent instrument metadata: %v", err)
 		}
 		previous = asset
-		candle, err := s.GetInstrumentCandle(asset, at.Add(20*time.Second).UTC())
-		if err != nil || candle == nil || candle.Close != 100 {
+		candle, err := s.GetCandles("NIFTY", at.UTC(), at.UTC(), models.Interval1m)
+		if err != nil || len(candle) != 1 || candle[0].Close != 100 {
 			t.Fatalf("first lookup: %+v, %v", candle, err)
 		}
-		candle.Close = 999
-		again, err := s.GetInstrumentCandle(asset, at)
-		if err != nil || again == nil || again.Close != 100 {
+		candle[0].Close = 999
+		again, err := s.GetCandles("NIFTY", at, at, models.Interval1m)
+		if err != nil || len(again) != 1 || again[0].Close != 100 {
 			t.Fatalf("returned snapshot changed cached data: %+v, %v", again, err)
 		}
-		if got, err := s.GetInstrumentCandle(asset, at.Add(time.Minute)); err != nil || got != nil {
+		if got, err := s.GetCandles("NIFTY", at.Add(time.Minute), at.Add(time.Minute), models.Interval1m); err != nil || len(got) != 0 {
 			t.Fatalf("missing minute: %+v, %v", got, err)
 		}
-		if got, err := s.GetInstrumentCandle(asset, last); err != nil || got == nil || got.Close != 200 {
+		if got, err := s.GetCandles("NIFTY", last, last, models.Interval1m); err != nil || len(got) != 1 || got[0].Close != 200 {
 			t.Fatalf("last minute of window: %+v, %v", got, err)
 		}
 	}
@@ -80,24 +80,24 @@ func TestOptionCacheAndWindowRollover(t *testing.T) {
 			AddRow(7, 7, 9, start.AddDate(0, 0, 22), 2260000, "CALL", "NIFTY", 65))
 	mock.ExpectQuery("FROM lab.option_candles").WithArgs(7, "1m", start, end).
 		WillReturnRows(candleRows().AddRow(at, "1m", 100, 100, 100, 100, 0))
-	if got, err := s.GetCandles(symbol, at, 1); err != nil || got.Len() != 1 || got.At(0).Close != 100 {
+	if got, err := s.GetCandles(symbol, at, at, models.Interval1m); err != nil || len(got) != 1 || got[0].Close != 100 {
 		t.Fatalf("option candle: %+v, %v", got, err)
 	}
 	// The underlying has the same numeric ID, but an entirely empty window.
-	spot := &models.Instrument{Underlying: &models.Underlying{ID: 7}}
+	mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(7, "NIFTY"))
 	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(7, "1m", start, end).WillReturnRows(candleRows())
 	for _, minute := range []time.Time{at, at.AddDate(0, 0, 6)} {
-		if got, err := s.GetInstrumentCandle(spot, minute); err != nil || got != nil {
+		if got, err := s.GetCandles("NIFTY", minute, minute, models.Interval1m); err != nil || len(got) != 0 {
 			t.Fatalf("empty window: %+v, %v", got, err)
 		}
 	}
 	mock.ExpectQuery("FROM lab.option_candles").WithArgs(7, "1m", end, end.AddDate(0, 0, 30)).
 		WillReturnRows(candleRows().AddRow(end, "1m", 300, 300, 300, 300, 0))
-	if got, err := s.GetCandles(symbol, end, 30); err != nil || got.Len() != 1 || got.At(0).Close != 300 {
+	if got, err := s.GetCandles(symbol, start.AddDate(0, 0, 1), end, models.Interval1m); err != nil || len(got) != 1 || got[0].Close != 300 {
 		t.Fatalf("first minute of next window: %+v, %v", got, err)
 	}
 	// The old window remains useful until the lookback no longer overlaps it.
-	if _, err := s.GetCandles(symbol, end.AddDate(0, 0, 29), 30); err != nil {
+	if _, err := s.GetCandles(symbol, end, end.AddDate(0, 0, 29), models.Interval1m); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.cache.windows) != 1 {
@@ -115,11 +115,11 @@ func TestMarketDataErrorsAreRetried(t *testing.T) {
 	mock.ExpectQuery("FROM lab.underlying_candles").WillReturnError(failure)
 	mock.ExpectQuery("FROM lab.underlying_candles").WillReturnRows(candleRows())
 	for range 2 {
-		if _, err := s.GetCandles("NIFTY", start, 1); !errors.Is(err, failure) {
+		if _, err := s.GetCandles("NIFTY", start, start, models.Interval1m); !errors.Is(err, failure) {
 			t.Fatalf("expected database error, got %v", err)
 		}
 	}
-	if got, err := s.GetCandles("NIFTY", start, 1); err != nil || got.Len() != 0 {
+	if got, err := s.GetCandles("NIFTY", start, start, models.Interval1m); err != nil || len(got) != 0 {
 		t.Fatalf("retry: %+v, %v", got, err)
 	}
 }
@@ -128,10 +128,8 @@ func TestHistoryBoundsAndWindowReuse(t *testing.T) {
 	s, mock := newTestService(t)
 	day := time.Date(2026, 3, 2, 0, 0, 0, 0, marketLocation)
 	at := day.Add(10 * time.Hour)
-	for _, days := range []int{0, 31} {
-		if _, err := s.GetCandles("NIFTY", at, days); err == nil {
-			t.Fatalf("accepted %d days", days)
-		}
+	if _, err := s.GetCandles("NIFTY", at, at.Add(-time.Minute), models.Interval1m); err == nil {
+		t.Fatal("accepted reversed bounds")
 	}
 	mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(7, "NIFTY"))
@@ -141,16 +139,20 @@ func TestHistoryBoundsAndWindowReuse(t *testing.T) {
 	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(7, "1m", day.AddDate(0, 0, -30), day).
 		WillReturnRows(candleRows().AddRow(at.AddDate(0, 0, -30), "1m", 1, 1, 1, 1, 0).
 			AddRow(at.AddDate(0, 0, -29), "1m", 2, 2, 2, 2, 0))
-	history, err := s.GetCandles("NIFTY", at.UTC(), 30)
-	if err != nil || history.Len() != 2 || history.At(0).Close != 2 || history.At(1).Close != 3 {
+	history, err := s.GetCandles("NIFTY", at.AddDate(0, 0, -29), at.UTC(), models.Interval1m)
+	if err != nil || len(history) != 2 || history[0].Close != 2 || history[1].Close != 3 {
 		t.Fatalf("wrong bounds or order: %+v %v", history, err)
 	}
-	today, err := s.GetCandles("NIFTY", at.Add(time.Minute), 1)
-	if err != nil || today.Len() != 1 || !today.At(0).Timestamp.Equal(at) {
+	past := at.AddDate(0, 0, -29)
+	if got, err := s.GetCandles("NIFTY", past, past, models.Interval1m); err != nil || len(got) != 1 || got[0].Close != 2 {
+		t.Fatalf("exact historical minute: %+v %v", got, err)
+	}
+	today, err := s.GetCandles("NIFTY", day, at.Add(time.Minute), models.Interval1m)
+	if err != nil || len(today) != 1 || !today[0].Timestamp.Equal(at) {
 		t.Fatalf("gap should retain the earlier bar: %+v %v", today, err)
 	}
-	later, err := s.GetCandles("NIFTY", at.Add(2*time.Minute), 30)
-	if err != nil || later.Len() != 3 || later.At(2).Close != 4 || history.Len() != 2 {
+	later, err := s.GetCandles("NIFTY", at.AddDate(0, 0, -29), at.Add(2*time.Minute), models.Interval1m)
+	if err != nil || len(later) != 3 || later[2].Close != 4 || len(history) != 2 {
 		t.Fatalf("wrong cached range: %+v %v", later, err)
 	}
 }

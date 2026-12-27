@@ -12,7 +12,7 @@ import (
 
 func expectSession(mock sqlmock.Sqlmock, at time.Time) {
 	mock.ExpectQuery("FROM lab.underlying_candles").
-		WillReturnRows(sqlmock.NewRows(candleColumns()).AddRow(candleRow(at, 2253000)...))
+		WillReturnRows(sqlmock.NewRows([]string{"start_time"}).AddRow(at))
 }
 
 // Evaluate a script expression at a real simulation tick, with execution-owned services.

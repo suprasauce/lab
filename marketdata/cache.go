@@ -53,7 +53,7 @@ func marketDay(at time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, marketLocation)
 }
 
-// Sweep by simulation time, never by the date of a historical lookup.
+// Only advance the sweep date. Historical requests can arrive out of order.
 func (c *cache) windowsFor(key candleKey, at time.Time) *windowPair {
 	if !at.Before(c.nextSweep) {
 		today := marketDay(at)
@@ -81,29 +81,20 @@ func (c *cache) windowsFor(key candleKey, at time.Time) *windowPair {
 func newCandleWindow(start, end time.Time, rows []models.Candle) *candleWindow {
 	w := &candleWindow{start: start, end: end, rows: rows, byTime: make(map[time.Time]*models.Candle, len(rows))}
 	for i := range rows {
-		rows[i].Timestamp = rows[i].Timestamp.In(marketLocation)
 		w.byTime[rows[i].Timestamp.UTC()] = &rows[i]
 	}
 	return w
 }
 
 func (w *candleWindow) between(start, end time.Time) []models.Candle {
+	if start.Equal(end) {
+		if candle := w.byTime[start.UTC()]; candle != nil {
+			// Position accounting can mutate its snapshot independently.
+			return []models.Candle{*candle}
+		}
+		return []models.Candle{}
+	}
 	first := sort.Search(len(w.rows), func(i int) bool { return !w.rows[i].Timestamp.Before(start) })
 	last := sort.Search(len(w.rows), func(i int) bool { return w.rows[i].Timestamp.After(end) })
 	return w.rows[first:last:last]
-}
-
-// CandleRange is a chronological read-only view of at most two cached windows.
-type CandleRange struct {
-	previous, current []models.Candle
-}
-
-func (r CandleRange) Len() int { return len(r.previous) + len(r.current) }
-
-// At returns a shared candle. Callers must not modify it.
-func (r CandleRange) At(i int) *models.Candle {
-	if i < len(r.previous) {
-		return &r.previous[i]
-	}
-	return &r.current[i-len(r.previous)]
 }

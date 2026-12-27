@@ -21,21 +21,11 @@ func (s *OptionsService) getSymbolByOffset(ctx context.Context, underlying strin
 	if offset < -maxOffset || offset > maxOffset {
 		return "", fmt.Errorf("offset must be between -%d and %d", maxOffset, maxOffset)
 	}
-	asset, err := s.repo.GetUnderlying(ctx, underlying)
-	if err != nil {
-		return "", fmt.Errorf("offset selection: resolve underlying: %w", err)
+	asset, bars, err := s.selectionInputs(underlying, at)
+	if err != nil || len(bars) == 0 {
+		return "", err
 	}
-	minute := at.Truncate(time.Minute)
-	candle, err := s.repo.GetUnderlyingCandle(ctx, asset.ID, minute, models.Timeframe1m)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("offset selection: fetch underlying candle: %w", err)
-	}
-	if !candle.Timestamp.Equal(minute) {
-		return "", nil
-	}
+	candle := bars[0]
 	atm := ((candle.Open + strikeInterval/2) / strikeInterval) * strikeInterval
 	strike := atm + models.Price(offset)*strikeInterval
 	if strike <= 0 {

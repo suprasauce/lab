@@ -63,20 +63,26 @@ The engine advances in one-minute intervals on sessions with stored NIFTY data.
 Callbacks run from 09:15 through 15:29 IST; 15:30 updates final completed-candle
 P&L without another callback. Trades execute immediately at the script-supplied rupee price.
 
-During a callback, `chart.get_candles(tradingsymbol, days)` returns one-minute
-candles in chronological order. Pass an integer from 1 to 30. The range starts
-at midnight IST on the first of those calendar days and ends at the current
-tick, inclusive. History may precede the simulation. Gaps are skipped and an
-empty range returns `[]`.
+During a callback, `chart.get_candles(symbol, from_time, to_time, interval)`
+returns a chronological list of candles. Both bounds are inclusive opening
+times in IST (`YYYY-MM-DD HH:MM`). All arguments are required. The only
+supported interval is `"1m"`. The earliest allowed start is midnight IST
+29 calendar dates before today. The end cannot exceed `ctx.tick_datetime`.
+History may precede the simulation. Missing minutes are skipped.
 
-Each candle exposes its opening instant in IST as `timestamp` (RFC3339),
-`date` (YYYY-MM-DD) and `time_open` (HH:MM). Prices `open`, `high`, `low`
-and `close` are in rupees. With `days=1`, check that the list is nonempty and
-that `bars[-1].time_open == ctx.tick_time` before using the latest bar for
-a current fill. The current minute's full OHLC is visible but only its open
-is known at the start. Compute indicators in the script using completed bars.
+```python
+now = ctx.tick_datetime
+current = chart.get_candles("NIFTY", now, now, "1m")
+session = chart.get_candles(symbol="NIFTY", from_time=ctx.tick_date + " 09:15",
+                            to_time=now, interval="1m")
+```
 
-Chart reads and position marks share up to two 30-day windows per instrument
+Equal bounds return one candle or `[]` if that minute is missing. Each candle
+exposes `timestamp` (RFC3339 IST), `date`, `time_open` (HH:MM), `volume` and
+rupee prices `open`, `high`, `low` and `close`. Only the open is known at the
+start of a minute. Use completed candles for indicators.
+
+Chart reads, option selection spot prices and position marks share up to two 30-day windows per instrument
 per simulation. The cache also remembers empty ranges.
 
 Trades and positions use signed units. Option orders must be whole multiples

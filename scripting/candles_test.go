@@ -35,7 +35,10 @@ def run(ctx):
 
 def trade(ctx):
     symbol = "NIFTY"
-    candle = chart.get_candles(symbol, 1)[-1]
+    bars = chart.get_candles(symbol, ctx.tick_datetime, ctx.tick_datetime, "1m")
+    if len(bars) != 1 or bars[0].volume != 0:
+        fail("expected exactly the current candle")
+    candle = bars[0]
     if candle.date != ctx.tick_date or candle.time_open != ctx.tick_time:
         fail("wrong candle for tick", ctx.tick_time)
     if ctx.tick_time == "09:15":
@@ -66,7 +69,7 @@ def run(ctx):
 def on_candle(ctx):
     if ctx.tick_time != "09:19":
         return
-    bars = chart.get_candles("NIFTY", 1)
+    bars = chart.get_candles("NIFTY", ctx.tick_date + " 09:15", ctx.tick_datetime, "1m")
     if len(bars) != 5 or bars[0].time_open != "09:15":
         fail("expected today's candles through the current tick")
     candle = bars[-1]
@@ -77,7 +80,7 @@ def on_candle(ctx):
     entry = place_trade(tradingsymbol="NIFTY", quantity=2, price=candle.open)
     if entry != "1/1" or get_positions("NIFTY")[0].quantity != 2:
         fail("entry not immediately visible")
-    if chart.get_candles(tradingsymbol="NIFTY", days=1)[-1].timestamp != candle.timestamp:
+    if chart.get_candles(symbol="NIFTY", from_time=ctx.tick_datetime, to_time=ctx.tick_datetime, interval="1m")[-1].timestamp != candle.timestamp:
         fail("trade changed the current candle timestamp")
     place_trade("NIFTY", -2, candle.close)
     position = get_positions("NIFTY")[0]
@@ -115,5 +118,31 @@ func TestOrderPriceValidation(t *testing.T) {
 				t.Fatalf("invalid price accepted: %v", err)
 			}
 		})
+	}
+}
+
+func TestCandleRangeValidation(t *testing.T) {
+	for _, tt := range []struct{ args, want string }{
+		{`"NIFTY", "bad", ctx.tick_datetime, "1m"`, "from_time"},
+		{`"NIFTY", ctx.tick_datetime, "bad", "1m"`, "to_time"},
+		{`"NIFTY", ctx.tick_datetime, ctx.tick_datetime, "5m"`, "unsupported interval"},
+		{`"NIFTY", ctx.tick_datetime, "2026-08-15 09:14", "1m"`, "from_time"},
+		{`"NIFTY", ctx.tick_datetime, "2026-08-15 09:16", "1m"`, "current tick"},
+		{`"NIFTY", "2026-07-16 23:59", ctx.tick_datetime, "1m"`, "lookback"},
+	} {
+		script, err := LoadSource("bounds.star", `
+def run(ctx):
+    simulate("2026-08-15", "2026-08-15", on_candle=trade)
+
+def trade(ctx):
+    chart.get_candles(`+tt.args+`)
+`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = script.Run(t.Context(), newFixture(t).engine)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("get_candles(%s): expected %q, got %v", tt.args, tt.want, err)
+		}
 	}
 }

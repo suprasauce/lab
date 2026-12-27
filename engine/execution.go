@@ -24,16 +24,22 @@ type Execution struct {
 func newExecution(ctx context.Context, repo *repository.Repository, simulationID string) *Execution {
 	e := &Execution{ID: simulationID}
 	e.MarketData = marketdata.New(ctx, repo)
-	e.Options = options.NewOptionsService(ctx, repo, e)
+	e.Options = options.NewOptionsService(ctx, repo, e, e.MarketData)
 	return e
 }
 
 // Now returns the time of the current simulation tick.
 func (e *Execution) Now() time.Time { return e.Time }
 
-// GetCandles limits historical reads to the current simulation tick.
-func (e *Execution) GetCandles(symbol string, days int) (marketdata.CandleRange, error) {
-	return e.MarketData.GetCandles(symbol, e.Time, days)
+// GetCandles permits the current IST date and the preceding 29 calendar dates.
+func (e *Execution) GetCandles(symbol string, from, to time.Time, interval models.Interval) ([]models.Candle, error) {
+	if to.After(e.Time) {
+		return nil, fmt.Errorf("to_time cannot be after the current tick")
+	}
+	if from.Before(calendarDate(e.Time.In(marketLocation)).AddDate(0, 0, -29)) {
+		return nil, fmt.Errorf("from_time exceeds the 30-calendar-day lookback")
+	}
+	return e.MarketData.GetCandles(symbol, from, to, interval)
 }
 
 // finish drops runtime candle references and hands the position ledger to the result.
@@ -109,14 +115,18 @@ func (e *Execution) PlaceTrade(tradingSymbol string, quantity int64, price model
 			}
 		}
 	} else {
-		candle, err := e.MarketData.GetInstrumentCandle(position.Instrument, e.Time)
+		bars, err := e.GetCandles(position.Instrument.TradingSymbol, e.Time, e.Time, models.Interval1m)
 		if err != nil {
 			return "", err
 		}
 		if isNew {
 			e.Positions = append(e.Positions, position)
 		}
-		position.Quantity, position.AveragePrice, position.CurrentCandle = quantity, price, candle
+		position.Quantity, position.AveragePrice = quantity, price
+		position.CurrentCandle = nil
+		if len(bars) != 0 {
+			position.CurrentCandle = &bars[0]
+		}
 		position.UnrealizedPnL = 0
 	}
 	e.tradeSequence++
@@ -145,11 +155,13 @@ func (e *Execution) advance(at time.Time) error {
 		if position.Quantity == 0 {
 			position.UnrealizedPnL = 0
 		} else {
-			candle, err := e.MarketData.GetInstrumentCandle(position.Instrument, e.Time)
+			bars, err := e.GetCandles(position.Instrument.TradingSymbol, e.Time, e.Time, models.Interval1m)
 			if err != nil {
 				return err
 			}
-			position.CurrentCandle = candle
+			if len(bars) != 0 {
+				position.CurrentCandle = &bars[0]
+			}
 			if completed != nil && completed.Timestamp.Add(candleInterval).Equal(at) {
 				position.UnrealizedPnL = (completed.Close - position.AveragePrice) * models.Price(position.Quantity)
 			}

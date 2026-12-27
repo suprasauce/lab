@@ -81,9 +81,9 @@ func TestProcessJobStoresCompletedResults(t *testing.T) {
 
 	session := time.Date(2026, 1, 5, 0, 0, 0, 0, workerExpiry().Location())
 	for day := workerExpiry().AddDate(0, 0, -45); !day.After(workerExpiry()); day = day.AddDate(0, 0, 1) {
-		first := workerCandleRows()
+		first := sqlmock.NewRows([]string{"start_time"})
 		if !day.After(session) {
-			first = workerCandleRows().AddRow(session.Add(9*time.Hour+15*time.Minute), "1m", 2253000, 2253000, 2253000, 2253000, 0)
+			first.AddRow(session.Add(9*time.Hour + 15*time.Minute))
 		}
 		mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", day.Add(9*time.Hour+15*time.Minute)).
 			WillReturnRows(first)

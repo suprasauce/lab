@@ -37,11 +37,10 @@ def trade(ctx):
 
 
 def current_bar(ctx, symbol):
-    # A gap can leave an earlier candle at the end of today's list.
-    bars = chart.get_candles(symbol, days=1)
-    if bars and bars[-1].time_open == ctx.tick_time:
-        return bars[-1]
-    return None
+    # Equal bounds request exactly this tick. A gap returns an empty list.
+    now = ctx.tick_datetime
+    bars = chart.get_candles(symbol, now, now, "1m")
+    return bars[0] if bars else None
 
 
 def open_strangle(ctx, expiry):

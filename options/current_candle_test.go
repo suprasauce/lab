@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"optionsbacktest/marketdata"
 	"optionsbacktest/repository"
 )
 
@@ -23,12 +24,14 @@ func TestOffsetAtSessionOpenUsesCurrentOpen(t *testing.T) {
 	at := time.Date(2026, 2, 3, 9, 15, 0, 0, marketLocation)
 	expiry := time.Date(2026, 2, 3, 0, 0, 0, 0, marketLocation)
 	repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	service := NewOptionsService(t.Context(), repo, &testClock{at: at})
+	service := NewOptionsService(t.Context(), repo, &testClock{at: at}, marketdata.New(t.Context(), repo))
 	for _, kind := range []string{"CE", "PE"} {
 		mock.ExpectQuery("SELECT e.id, e.option_chain_fetched").WithArgs("NIFTY", expiry).WillReturnRows(sqlmock.NewRows([]string{"id", "option_chain_fetched"}).AddRow(1, true))
-		mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
-		// February 3's Open rounds to 26300, while Close and the previous session differ.
-		mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}).AddRow(at, "1m", 2630805, 2634120, 2578175, 2578445, 0))
+		if kind == "CE" {
+			mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
+			// February 3's Open rounds to 26300, while Close and the previous session differ.
+			mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}).AddRow(at, "1m", 2630805, 2634120, 2578175, 2578445, 0))
+		}
 		optionType := "CALL"
 		if kind == "PE" {
 			optionType = "PUT"
@@ -66,9 +69,9 @@ func TestSelectionDoesNotUseOtherMinuteWhenCurrentIsMissing(t *testing.T) {
 					}
 					rows.AddRow(stamp, "1m", 2500000, 2501000, 2499000, 2500000, 0)
 				}
-				mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).WillReturnRows(rows)
+				mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(rows)
 				repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
-				service := NewOptionsService(t.Context(), repo, &testClock{at: at})
+				service := NewOptionsService(t.Context(), repo, &testClock{at: at}, marketdata.New(t.Context(), repo))
 				got, err := service.GetTradingSymbol("NIFTY", expiry, "CE", filter)
 				if err != nil || got != "" {
 					t.Fatalf("used unavailable current-minute data: %q %v", got, err)

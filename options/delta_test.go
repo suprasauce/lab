@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"optionsbacktest/marketdata"
 	"optionsbacktest/models"
 	"optionsbacktest/repository"
 )
@@ -28,7 +29,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 				repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
 				expiry := time.Date(2026, 1, 27, 0, 0, 0, 0, marketLocation)
 				at := time.Date(2026, 1, 5, 9, 35, 0, 0, marketLocation)
-				service := NewOptionsService(t.Context(), repo, &testClock{at: at})
+				service := NewOptionsService(t.Context(), repo, &testClock{at: at}, marketdata.New(t.Context(), repo))
 				bar := at
 				years, _ := TimeToExpiry(at, expiry.Add(15*time.Hour+30*time.Minute))
 				optionType := "CE"
@@ -39,7 +40,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 					WillReturnRows(sqlmock.NewRows([]string{"id", "option_chain_fetched"}).AddRow(9, true))
 				mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
 					WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
-				mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).
+				mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", sqlmock.AnyArg(), sqlmock.AnyArg()).
 					WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}).AddRow(bar, "1m", 2500000, 2600000, 2300000, 2400000, 0))
 				rows := sqlmock.NewRows([]string{"tradingsymbol", "strike_price", "open"})
 				want, best := "", math.Inf(1)
@@ -108,7 +109,7 @@ func TestDeltaSelectionClosestCurrentCandidate(t *testing.T) {
 
 func TestDeltaTargetRange(t *testing.T) {
 	for _, target := range []float64{0.09, 1.01, math.NaN(), math.Inf(1)} {
-		service := NewOptionsService(t.Context(), nil, &testClock{})
+		service := NewOptionsService(t.Context(), nil, &testClock{}, nil)
 		if _, err := service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}, nil); err == nil {
 			t.Fatalf("expected invalid target error for %v", target)
 		}
@@ -123,7 +124,7 @@ func TestDeltaTargetRange(t *testing.T) {
 			failure := errors.New("lookup reached")
 			mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").WillReturnError(failure)
 			repo := repository.NewRepository(db, slog.New(slog.NewTextHandler(io.Discard, nil)))
-			service := NewOptionsService(t.Context(), repo, &testClock{})
+			service := NewOptionsService(t.Context(), repo, &testClock{}, marketdata.New(t.Context(), repo))
 			_, err = service.getSymbolByDelta(context.Background(), "NIFTY", time.Time{}, "CE", target, time.Time{}, nil)
 			if !errors.Is(err, failure) {
 				t.Fatalf("valid boundary rejected: %v", err)

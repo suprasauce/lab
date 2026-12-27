@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"optionsbacktest/models"
 	"optionsbacktest/options"
 	"optionsbacktest/repository"
 )
@@ -72,16 +71,14 @@ func (e *Engine) simulateRange(ctx context.Context, startDate, endDate time.Time
 	for day := calendarDate(startDate); !day.After(calendarDate(endDate)); day = day.AddDate(0, 0, 1) {
 		start := day.Add(9*time.Hour + 15*time.Minute)
 		end := day.Add(15*time.Hour + 30*time.Minute)
-		// Probe for session data without loading the day's candle slice. This
-		// candle is used only to establish that a session exists, never exposed.
-		first, err := e.marketDataRepository.GetUnderlyingCandle(ctx, tradingCalendarUnderlyingID, start, models.Timeframe1m)
+		first, err := e.marketDataRepository.NextSessionMinute(ctx, tradingCalendarUnderlyingID, start)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return fmt.Errorf("underlying candles for %s: %w", day.Format(time.DateOnly), err)
 		}
-		if !first.Timestamp.Before(end) {
+		if !first.Before(end) {
 			continue
 		}
 		for at := start; !at.After(end); at = at.Add(candleInterval) {

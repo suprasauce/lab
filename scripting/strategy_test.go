@@ -182,13 +182,6 @@ func (f *fixture) query(_ context.Context, query string, args []driver.NamedValu
 	case strings.Contains(query, "e.option_chain_fetched"):
 		r.columns = []string{"id", "option_chain_fetched"}
 		r.values = [][]driver.Value{{int64(9), true}}
-	case strings.Contains(query, "FROM lab.underlying_candles") && len(args) == 3 && args[0].Value == int64(7):
-		r.columns = candleColumns()
-		r.values = [][]driver.Value{candleRow(args[2].Value.(time.Time), 2253000)}
-	case strings.Contains(query, "FROM lab.underlying_candles") && strings.Contains(query, "ORDER BY start_time DESC"):
-		r.columns = []string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}
-		at := args[1].Value.(time.Time)
-		r.values = [][]driver.Value{candleRow(at.Add(-time.Minute), 2253000)}
 	case strings.Contains(query, "FROM lab.underlyings"):
 		if !strings.Contains(query, "WHERE symbol = $1") || len(args) != 1 {
 			f.t.Fatal("underlying lookup must filter by symbol")
@@ -221,7 +214,7 @@ func (f *fixture) query(_ context.Context, query string, args []driver.NamedValu
 					}
 					if len(args) == 3 {
 						if first == nil || at.Before(first[0].(time.Time)) {
-							first = candleRow(at, 2253000)
+							first = []driver.Value{at}
 						}
 					} else if at.Before(args[3].Value.(time.Time)) {
 						r.values = append(r.values, candleRow(at, 2253000))
@@ -229,8 +222,11 @@ func (f *fixture) query(_ context.Context, query string, args []driver.NamedValu
 				}
 			}
 		}
-		if len(args) == 3 && first != nil {
-			r.values = [][]driver.Value{first}
+		if len(args) == 3 {
+			r.columns = []string{"start_time"}
+			if first != nil {
+				r.values = [][]driver.Value{first}
+			}
 		}
 	default:
 		f.t.Fatalf("unexpected query: %s", query)

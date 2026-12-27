@@ -3,6 +3,8 @@ package options
 import (
 	"fmt"
 	"time"
+
+	"optionsbacktest/models"
 )
 
 // GetTradingSymbol accepts an underlying symbol and CE or PE option type.
@@ -35,4 +37,18 @@ func (s *OptionsService) GetTradingSymbol(
 	default:
 		return "", fmt.Errorf("unsupported option filter type: %s", filter.Type)
 	}
+}
+
+// Both selectors require an underlying and its exact current-minute bar.
+func (s *OptionsService) selectionInputs(symbol string, at time.Time) (*models.Underlying, []models.Candle, error) {
+	asset, err := s.data.GetInstrument(symbol)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve underlying: %w", err)
+	}
+	if asset.Underlying == nil {
+		return nil, nil, fmt.Errorf("%q is not an underlying", symbol)
+	}
+	minute := at.Truncate(time.Minute)
+	bars, err := s.data.GetCandles(symbol, minute, minute, models.Interval1m)
+	return asset.Underlying, bars, err
 }

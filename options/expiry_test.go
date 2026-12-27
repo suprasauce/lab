@@ -7,6 +7,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 
+	"optionsbacktest/marketdata"
 	"optionsbacktest/repository"
 )
 
@@ -18,7 +19,7 @@ func TestGetExpiryFollowsSimulationDate(t *testing.T) {
 	defer db.Close()
 	repo := repository.NewRepository(db, slog.New(slog.DiscardHandler))
 	clock := &testClock{}
-	service := NewOptionsService(t.Context(), repo, clock)
+	service := NewOptionsService(t.Context(), repo, clock, marketdata.New(t.Context(), repo))
 	january := time.Date(2026, 1, 27, 0, 0, 0, 0, marketLocation)
 	february := time.Date(2026, 2, 24, 0, 0, 0, 0, marketLocation)
 	for day, want := range []time.Time{january, february} {

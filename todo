@@ -1,2 +1,2 @@
-in the description of the query result mcp tool,
-update it to include reseatch guidelines
+ - review the code of market data cache
+ - optimise the option chain code, currently makes a lot of db calls

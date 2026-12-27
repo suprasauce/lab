@@ -93,35 +93,14 @@ func (r *Repository) GetOptionTradingSymbol(ctx context.Context, underlyingID in
 	return symbol, nil
 }
 
-// GetUnderlyingCandle returns the earliest available candle at or after startTime,
-// including subsequent trading sessions. The caller validates its suitability.
-// If no candle matches, the returned error wraps sql.ErrNoRows.
-func (r *Repository) GetUnderlyingCandle(
-	ctx context.Context,
-	underlyingID int64,
-	startTime time.Time,
-	timeframe models.Timeframe,
-) (models.Candle, error) {
-	r.logger.DebugContext(ctx, "fetching underlying candle",
-		"underlying_id", underlyingID,
-		"start_time", startTime,
-		"timeframe", timeframe,
-	)
-
-	var candle models.Candle
-	err := r.db.QueryRowContext(ctx, queryGetUnderlyingCandle, underlyingID, timeframe, startTime).Scan(
-		&candle.Timestamp,
-		&candle.Timeframe,
-		&candle.Open,
-		&candle.High,
-		&candle.Low,
-		&candle.Close,
-		&candle.Volume,
-	)
+// NextSessionMinute finds the first stored minute at or after start for session discovery.
+func (r *Repository) NextSessionMinute(ctx context.Context, underlyingID int64, start time.Time) (time.Time, error) {
+	var at time.Time
+	err := r.db.QueryRowContext(ctx, queryNextSessionMinute, underlyingID, models.Interval1m, start).Scan(&at)
 	if err != nil {
-		return models.Candle{}, fmt.Errorf("get underlying candle: %w", err)
+		return time.Time{}, fmt.Errorf("find next session minute: %w", err)
 	}
-	return candle, nil
+	return at, nil
 }
 
 // GetUnderlyingCandles returns candles in [startTime, endTime), ordered by timestamp.
@@ -131,7 +110,7 @@ func (r *Repository) GetUnderlyingCandles(
 	underlyingID int64,
 	startTime time.Time,
 	endTime time.Time,
-	timeframe models.Timeframe,
+	interval models.Interval,
 ) ([]models.Candle, error) {
 	if startTime.After(endTime) {
 		return nil, fmt.Errorf("get underlying candles: start time must not be after end time")
@@ -140,9 +119,9 @@ func (r *Repository) GetUnderlyingCandles(
 		"underlying_id", underlyingID,
 		"start_time", startTime,
 		"end_time", endTime,
-		"timeframe", timeframe,
+		"interval", interval,
 	)
-	rows, err := r.db.QueryContext(ctx, queryGetUnderlyingCandles, underlyingID, timeframe, startTime, endTime)
+	rows, err := r.db.QueryContext(ctx, queryGetUnderlyingCandles, underlyingID, interval, startTime, endTime)
 	if err != nil {
 		return nil, fmt.Errorf("query underlying candles: %w", err)
 	}
@@ -153,7 +132,7 @@ func (r *Repository) GetUnderlyingCandles(
 		var candle models.Candle
 		if err := rows.Scan(
 			&candle.Timestamp,
-			&candle.Timeframe,
+			&candle.Interval,
 			&candle.Open,
 			&candle.High,
 			&candle.Low,
@@ -177,7 +156,7 @@ func (r *Repository) GetOptionCandles(
 	contractID int64,
 	startTime time.Time,
 	endTime time.Time,
-	timeframe models.Timeframe,
+	interval models.Interval,
 ) ([]models.Candle, error) {
 	if startTime.After(endTime) {
 		return nil, fmt.Errorf("get option candles: start time must not be after end time")
@@ -187,9 +166,9 @@ func (r *Repository) GetOptionCandles(
 		"contract_id", contractID,
 		"start_time", startTime,
 		"end_time", endTime,
-		"timeframe", timeframe,
+		"interval", interval,
 	)
-	rows, err := r.db.QueryContext(ctx, queryGetOptionCandles, contractID, timeframe, startTime, endTime)
+	rows, err := r.db.QueryContext(ctx, queryGetOptionCandles, contractID, interval, startTime, endTime)
 	if err != nil {
 		return nil, fmt.Errorf("query option candles: %w", err)
 	}
@@ -200,7 +179,7 @@ func (r *Repository) GetOptionCandles(
 		var candle models.Candle
 		if err := rows.Scan(
 			&candle.Timestamp,
-			&candle.Timeframe,
+			&candle.Interval,
 			&candle.Open,
 			&candle.High,
 			&candle.Low,

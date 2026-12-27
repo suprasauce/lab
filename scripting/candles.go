@@ -2,7 +2,6 @@ package scripting
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"go.starlark.net/starlark"
@@ -10,28 +9,35 @@ import (
 	"optionsbacktest/models"
 )
 
+const tickDateTimeLayout = "2006-01-02 15:04"
+
 func getCandles(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	c, ok := getStrategyContext(thread)
 	if !ok || c.running || c.execution == nil {
 		return nil, fmt.Errorf("%s is only available during on_candle", b.Name())
 	}
-	var symbol string
-	var days int
-	if err := starlark.UnpackArgs(b.Name(), args, kwargs, "tradingsymbol", &symbol, "days", &days); err != nil {
+	var symbol, start, end, interval string
+	if err := starlark.UnpackArgs(b.Name(), args, kwargs,
+		"symbol", &symbol, "from_time", &start, "to_time", &end, "interval", &interval); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(symbol) == "" {
-		return nil, fmt.Errorf("%s: tradingsymbol must be nonempty", b.Name())
+	location := c.execution.Time.Location()
+	from, err := time.ParseInLocation(tickDateTimeLayout, start, location)
+	if err != nil {
+		return nil, fmt.Errorf("%s: from_time must be YYYY-MM-DD HH:MM in IST: %w", b.Name(), err)
 	}
-	history, err := c.execution.GetCandles(symbol, days)
+	to, err := time.ParseInLocation(tickDateTimeLayout, end, location)
+	if err != nil {
+		return nil, fmt.Errorf("%s: to_time must be YYYY-MM-DD HH:MM in IST: %w", b.Name(), err)
+	}
+	history, err := c.execution.GetCandles(symbol, from, to, models.Interval(interval))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
-	// Only the list belongs to the script. The immutable candle values point
-	// into the cached rows and convert fields to Starlark on demand.
-	values := make([]starlark.Value, history.Len())
+	// Candle fields are read-only and converted to Starlark on demand.
+	values := make([]starlark.Value, len(history))
 	for i := range values {
-		values[i] = (*candleValue)(history.At(i))
+		values[i] = (*candleValue)(&history[i])
 	}
 	return starlark.NewList(values), nil
 }
@@ -44,7 +50,7 @@ func (*candleValue) Freeze()               {}
 func (*candleValue) Truth() starlark.Bool  { return starlark.True }
 func (*candleValue) Hash() (uint32, error) { return 0, fmt.Errorf("candle is unhashable") }
 func (*candleValue) AttrNames() []string {
-	return []string{"timestamp", "date", "time_open", "open", "high", "low", "close"}
+	return []string{"timestamp", "date", "time_open", "open", "high", "low", "close", "volume"}
 }
 
 func (c *candleValue) Attr(name string) (starlark.Value, error) {
@@ -55,6 +61,8 @@ func (c *candleValue) Attr(name string) (starlark.Value, error) {
 		return starlark.String(c.Timestamp.Format(time.DateOnly)), nil
 	case "time_open":
 		return starlark.String(c.Timestamp.Format("15:04")), nil
+	case "volume":
+		return starlark.MakeInt64(c.Volume), nil
 	case "open":
 		return starlark.Float(float64(c.Open) / 100), nil
 	case "high":

@@ -2,8 +2,6 @@ package options
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -17,21 +15,11 @@ func (s *OptionsService) getSymbolByDelta(ctx context.Context, underlying string
 	if !finite(target) || target < 0.10 || target > 1 {
 		return "", fmt.Errorf("target delta must be between 0.10 and 1 inclusive")
 	}
-	asset, err := s.repo.GetUnderlying(ctx, underlying)
-	if err != nil {
-		return "", fmt.Errorf("delta selection: resolve underlying: %w", err)
+	asset, bars, err := s.selectionInputs(underlying, at)
+	if err != nil || len(bars) == 0 {
+		return "", err
 	}
-	minute := at.Truncate(time.Minute)
-	candle, err := s.repo.GetUnderlyingCandle(ctx, asset.ID, minute, models.Timeframe1m)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("delta selection: fetch underlying candle: %w", err)
-	}
-	if !candle.Timestamp.Equal(minute) {
-		return "", nil
-	}
+	candle := bars[0]
 	// Spot and option premiums use Opens from the current simulation minute.
 	expiresAt := time.Date(expiry.Year(), expiry.Month(), expiry.Day(), 15, 30, 0, 0, marketLocation)
 	if !at.Before(expiresAt) {

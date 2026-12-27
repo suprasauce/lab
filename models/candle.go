@@ -2,13 +2,13 @@ package models
 
 import "time"
 
-type Timeframe string
+type Interval string
 
-const Timeframe1m Timeframe = "1m"
+const Interval1m Interval = "1m"
 
 type Candle struct {
 	Timestamp time.Time
-	Timeframe Timeframe
+	Interval  Interval
 	Open      Price
 	High      Price
 	Low       Price

@@ -113,10 +113,12 @@ func TestOptionsFollowExecutionClock(t *testing.T) {
 		}
 		mock.ExpectQuery("SELECT e.id, e.option_chain_fetched").WithArgs("NIFTY", expiry).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "option_chain_fetched"}).AddRow(1, true))
-		mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
-		mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).
-			WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}))
+		if at.Equal(marketTime(9, 15)) {
+			mock.ExpectQuery("FROM lab.underlyings").WithArgs("NIFTY").
+				WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}).AddRow(1, "NIFTY"))
+			mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", calendarDate(at), calendarDate(at).AddDate(0, 0, 30)).
+				WillReturnRows(sqlmock.NewRows([]string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}))
+		}
 		if _, err := e.Options.GetTradingSymbol("NIFTY", expiry, "CE", options.Filter{Type: "offset"}); err != nil {
 			t.Fatal(err)
 		}
@@ -194,11 +196,11 @@ func TestFinishPreservesOpenPositionAndPnL(t *testing.T) {
 func TestCurrentCandleAndMissingData(t *testing.T) {
 	e := executionFixture(t, map[time.Time]bool{marketTime(9, 16): true})
 	e.Time = marketTime(9, 15)
-	history, err := e.GetCandles("NIFTY", 1)
-	if err != nil || history.Len() != 1 {
+	history, err := e.GetCandles("NIFTY", marketTime(9, 15), e.Time, models.Interval1m)
+	if err != nil || len(history) != 1 {
 		t.Fatalf("expected one candle: %v", err)
 	}
-	candle := history.At(0)
+	candle := history[0]
 	if !candle.Timestamp.Equal(e.Time) || candle.Open != 10000 || candle.High != 9999999 || candle.Low != 1 || candle.Close != 7777777 {
 		t.Fatalf("wrong current OHLC: %+v %v", candle, err)
 	}
@@ -212,7 +214,7 @@ func TestCurrentCandleAndMissingData(t *testing.T) {
 	if p.CurrentCandle != nil || p.UnrealizedPnL != 7777777-10000 {
 		t.Fatal("finished candle was not marked independently of missing current candle")
 	}
-	if history, err = e.GetCandles("NIFTY", 1); err != nil || history.Len() != 1 || !history.At(0).Timestamp.Equal(marketTime(9, 15)) {
+	if history, err = e.GetCandles("NIFTY", marketTime(9, 15), e.Time, models.Interval1m); err != nil || len(history) != 1 || !history[0].Timestamp.Equal(marketTime(9, 15)) {
 		t.Fatal("history should skip the missing minute")
 	}
 	if err := e.advance(marketTime(9, 17)); err != nil {

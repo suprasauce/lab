@@ -19,7 +19,7 @@ func optionLotSizeFixture(t *testing.T) (*engine.Engine, sqlmock.Sqlmock) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 5, 9, 15, 0, 0, location)
-	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).WillReturnRows(sqlmock.NewRows(candleColumns()).AddRow(candleRow(at, 2250000)...))
+	mock.ExpectQuery("FROM lab.underlying_candles").WithArgs(int64(1), "1m", at).WillReturnRows(sqlmock.NewRows([]string{"start_time"}).AddRow(at))
 	symbol := "NIFTY-20260127-22600-CE"
 	mock.ExpectQuery("FROM lab.underlyings").WithArgs(symbol).WillReturnRows(sqlmock.NewRows([]string{"id", "symbol"}))
 	mock.ExpectQuery("FROM lab.option_contracts").WithArgs(symbol).WillReturnRows(sqlmock.NewRows([]string{"id", "underlying_id", "expiry_id", "expiry", "strike", "option_type", "underlying_symbol", "lot_size"}).AddRow(101, 1, 9, time.Date(2026, 1, 27, 0, 0, 0, 0, time.UTC), 2260000, "CALL", "NIFTY", 65))

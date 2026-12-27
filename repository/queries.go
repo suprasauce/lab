@@ -113,8 +113,8 @@ const queryGetOptionContractByTradingSymbol = `
  WHERE c.tradingsymbol = $1;
 `
 
-const queryGetUnderlyingCandle = `
-	SELECT start_time, timeframe, open, high, low, close, volume
+const queryNextSessionMinute = `
+	SELECT start_time
 	FROM lab.underlying_candles
 	WHERE underlying_id = $1
 	  AND timeframe = $2

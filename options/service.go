@@ -3,6 +3,7 @@ package options
 import (
 	"context"
 
+	"optionsbacktest/marketdata"
 	"optionsbacktest/models"
 	"optionsbacktest/repository"
 )
@@ -12,8 +13,9 @@ type OptionsService struct {
 	ctx   context.Context
 	repo  *repository.Repository
 	clock models.Clock
+	data  *marketdata.Service
 }
 
-func NewOptionsService(ctx context.Context, repo *repository.Repository, clock models.Clock) *OptionsService {
-	return &OptionsService{ctx: ctx, repo: repo, clock: clock}
+func NewOptionsService(ctx context.Context, repo *repository.Repository, clock models.Clock, data *marketdata.Service) *OptionsService {
+	return &OptionsService{ctx: ctx, repo: repo, clock: clock, data: data}
 }

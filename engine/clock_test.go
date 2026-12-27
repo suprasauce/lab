@@ -32,12 +32,12 @@ func TestDateRangeSimulationClock(t *testing.T) {
 					t.Fatalf("unexpected session parameters: %+v", args)
 				}
 				queries++
-				rows := &testRows{columns: []string{"start_time", "timeframe", "open", "high", "low", "close", "volume"}}
+				rows := &testRows{columns: []string{"start_time"}}
 				if queries == 2 {
 					// No session today; even a future candle must not activate it.
 					start = start.AddDate(0, 0, 1)
 				}
-				rows.values = []driver.Value{start, "1m", int64(100), int64(110), int64(90), int64(105), int64(0)}
+				rows.values = []driver.Value{start}
 				return rows, nil
 			}})
 			defer db.Close()
