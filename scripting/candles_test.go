@@ -35,11 +35,12 @@ def run(ctx):
 
 def trade(ctx):
     symbol = "NIFTY"
-    bars = chart.get_candles(symbol, ctx.tick_datetime, ctx.tick_datetime, "1m")
+    now = ctx.tick_date + " " + ctx.tick_time
+    bars = chart.get_candles(symbol, now, now, "1m")
     if len(bars) != 1 or bars[0].volume != 0:
         fail("expected exactly the current candle")
     candle = bars[0]
-    if candle.date != ctx.tick_date or candle.time_open != ctx.tick_time:
+    if candle.date != ctx.tick_date or candle.time != ctx.tick_time:
         fail("wrong candle for tick", ctx.tick_time)
     if ctx.tick_time == "09:15":
         place_trade(symbol, get_lot_size(symbol), candle.open)
@@ -69,19 +70,21 @@ def run(ctx):
 def on_candle(ctx):
     if ctx.tick_time != "09:19":
         return
-    bars = chart.get_candles("NIFTY", ctx.tick_date + " 09:15", ctx.tick_datetime, "1m")
-    if len(bars) != 5 or bars[0].time_open != "09:15":
+    now = ctx.tick_date + " " + ctx.tick_time
+    bars = chart.get_candles("NIFTY", ctx.tick_date + " 09:15", now, "1m")
+    if len(bars) != 5 or bars[0].time != "09:15":
         fail("expected today's candles through the current tick")
     candle = bars[-1]
-    if candle.timestamp != "2026-08-15T09:19:00+05:30":
+    if candle.date != "2026-08-15" or candle.time != "09:19":
         fail("expected current-minute candle")
     if candle.open != 22530 or candle.high != 22531 or candle.low != 22529 or candle.close != 22530.5:
         fail("incorrect full OHLC")
     entry = place_trade(tradingsymbol="NIFTY", quantity=2, price=candle.open)
     if entry != "1/1" or get_positions("NIFTY")[0].quantity != 2:
         fail("entry not immediately visible")
-    if chart.get_candles(symbol="NIFTY", from_time=ctx.tick_datetime, to_time=ctx.tick_datetime, interval="1m")[-1].timestamp != candle.timestamp:
-        fail("trade changed the current candle timestamp")
+    current = chart.get_candles(symbol="NIFTY", from_time=now, to_time=now, interval="1m")[0]
+    if current.date != candle.date or current.time != candle.time:
+        fail("trade changed the current candle date or time")
     place_trade("NIFTY", -2, candle.close)
     position = get_positions("NIFTY")[0]
     if position.quantity != 0 or position.realized_pnl != 1:
@@ -123,18 +126,19 @@ func TestOrderPriceValidation(t *testing.T) {
 
 func TestCandleRangeValidation(t *testing.T) {
 	for _, tt := range []struct{ args, want string }{
-		{`"NIFTY", "bad", ctx.tick_datetime, "1m"`, "from_time"},
-		{`"NIFTY", ctx.tick_datetime, "bad", "1m"`, "to_time"},
-		{`"NIFTY", ctx.tick_datetime, ctx.tick_datetime, "5m"`, "unsupported interval"},
-		{`"NIFTY", ctx.tick_datetime, "2026-08-15 09:14", "1m"`, "from_time"},
-		{`"NIFTY", ctx.tick_datetime, "2026-08-15 09:16", "1m"`, "current tick"},
-		{`"NIFTY", "2026-07-16 23:59", ctx.tick_datetime, "1m"`, "lookback"},
+		{`"NIFTY", "bad", now, "1m"`, "from_time"},
+		{`"NIFTY", now, "bad", "1m"`, "to_time"},
+		{`"NIFTY", now, now, "5m"`, "unsupported interval"},
+		{`"NIFTY", now, "2026-08-15 09:14", "1m"`, "from_time"},
+		{`"NIFTY", now, "2026-08-15 09:16", "1m"`, "current tick"},
+		{`"NIFTY", "2026-07-16 23:59", now, "1m"`, "lookback"},
 	} {
 		script, err := LoadSource("bounds.star", `
 def run(ctx):
     simulate("2026-08-15", "2026-08-15", on_candle=trade)
 
 def trade(ctx):
+    now = ctx.tick_date + " " + ctx.tick_time
     chart.get_candles(`+tt.args+`)
 `)
 		if err != nil {

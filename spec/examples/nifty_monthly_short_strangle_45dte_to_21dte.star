@@ -38,7 +38,7 @@ def trade(ctx):
 
 def current_bar(ctx, symbol):
     # Equal bounds request exactly this tick. A gap returns an empty list.
-    now = ctx.tick_datetime
+    now = ctx.tick_date + " " + ctx.tick_time
     bars = chart.get_candles(symbol, now, now, "1m")
     return bars[0] if bars else None
 

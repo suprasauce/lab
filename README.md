@@ -67,18 +67,18 @@ During a callback, `chart.get_candles(symbol, from_time, to_time, interval)`
 returns a chronological list of candles. Both bounds are inclusive opening
 times in IST (`YYYY-MM-DD HH:MM`). All arguments are required. The only
 supported interval is `"1m"`. The earliest allowed start is midnight IST
-29 calendar dates before today. The end cannot exceed `ctx.tick_datetime`.
+29 calendar dates before today. The end cannot exceed the current tick.
 History may precede the simulation. Missing minutes are skipped.
 
 ```python
-now = ctx.tick_datetime
+now = ctx.tick_date + " " + ctx.tick_time
 current = chart.get_candles("NIFTY", now, now, "1m")
 session = chart.get_candles(symbol="NIFTY", from_time=ctx.tick_date + " 09:15",
                             to_time=now, interval="1m")
 ```
 
 Equal bounds return one candle or `[]` if that minute is missing. Each candle
-exposes `timestamp` (RFC3339 IST), `date`, `time_open` (HH:MM), `volume` and
+exposes its opening `date` (YYYY-MM-DD) and `time` (HH:MM) in IST, `volume` and
 rupee prices `open`, `high`, `low` and `close`. Only the open is known at the
 start of a minute. Use completed candles for indicators.
 

@@ -57,7 +57,8 @@ def skip(ctx):
 
 def trade(ctx):
     place_trade("NIFTY", 1, 100)
-    if not chart.get_candles("NIFTY", ctx.tick_datetime, ctx.tick_datetime, "1m"):
+    now = ctx.tick_date + " " + ctx.tick_time
+    if not chart.get_candles("NIFTY", now, now, "1m"):
         fail("missing market candle")
     fail("stop after trade")
 `)

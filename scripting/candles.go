@@ -9,7 +9,7 @@ import (
 	"optionsbacktest/models"
 )
 
-const tickDateTimeLayout = "2006-01-02 15:04"
+const candleTimeLayout = "2006-01-02 15:04"
 
 func getCandles(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	c, ok := getStrategyContext(thread)
@@ -22,11 +22,11 @@ func getCandles(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tupl
 		return nil, err
 	}
 	location := c.execution.Time.Location()
-	from, err := time.ParseInLocation(tickDateTimeLayout, start, location)
+	from, err := time.ParseInLocation(candleTimeLayout, start, location)
 	if err != nil {
 		return nil, fmt.Errorf("%s: from_time must be YYYY-MM-DD HH:MM in IST: %w", b.Name(), err)
 	}
-	to, err := time.ParseInLocation(tickDateTimeLayout, end, location)
+	to, err := time.ParseInLocation(candleTimeLayout, end, location)
 	if err != nil {
 		return nil, fmt.Errorf("%s: to_time must be YYYY-MM-DD HH:MM in IST: %w", b.Name(), err)
 	}
@@ -44,22 +44,20 @@ func getCandles(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tupl
 
 type candleValue models.Candle
 
-func (c *candleValue) String() string      { return "candle(" + c.Timestamp.Format(time.RFC3339) + ")" }
+func (c *candleValue) String() string      { return "candle(" + c.Timestamp.Format(candleTimeLayout) + ")" }
 func (*candleValue) Type() string          { return "candle" }
 func (*candleValue) Freeze()               {}
 func (*candleValue) Truth() starlark.Bool  { return starlark.True }
 func (*candleValue) Hash() (uint32, error) { return 0, fmt.Errorf("candle is unhashable") }
 func (*candleValue) AttrNames() []string {
-	return []string{"timestamp", "date", "time_open", "open", "high", "low", "close", "volume"}
+	return []string{"date", "time", "open", "high", "low", "close", "volume"}
 }
 
 func (c *candleValue) Attr(name string) (starlark.Value, error) {
 	switch name {
-	case "timestamp":
-		return starlark.String(c.Timestamp.Format(time.RFC3339)), nil
 	case "date":
 		return starlark.String(c.Timestamp.Format(time.DateOnly)), nil
-	case "time_open":
+	case "time":
 		return starlark.String(c.Timestamp.Format("15:04")), nil
 	case "volume":
 		return starlark.MakeInt64(c.Volume), nil
